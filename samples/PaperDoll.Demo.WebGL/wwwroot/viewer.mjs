@@ -146,6 +146,8 @@ async function load(file) {
         }
         $('name').textContent = name;
         $('format').textContent = 'INP1';
+        $('metrics').textContent = 'Waiting for first frame';
+        $('memory').textContent = '';
         resets = pending.resets;
         $('parameters').replaceChildren(pending.parameters);
         $('tip').textContent = $('parameters').childElementCount ? 'Moving a slider stops playback.' : 'No parameters';

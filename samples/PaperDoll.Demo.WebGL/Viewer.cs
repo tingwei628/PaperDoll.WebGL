@@ -8,7 +8,6 @@ public static class Viewer
     private static PuppetInstance? _instance;
     private static PuppetRenderer? _renderer;
     private static PuppetBounds _bounds;
-
     private static AnimationPlayback? _playing;
 
     [JSImport("parameter", "viewer")]
@@ -112,8 +111,9 @@ public static class Viewer
     {
         if (_instance is not { } instance)
             return -1;
-        instance.Update(seconds);
         float scale = PuppetRenderer.Fit(_bounds, width, height) * zoom;
+        instance.ScenePosition = new Vector2(panX, panY) / scale;
+        instance.Update(seconds);
         var offset = new Vector2(width * .5f + panX, height * .5f + panY) - _bounds.Center * scale;
         _renderer!.Draw(instance, width, height, scale, offset);
         return _playing is { IsRunning: true } ? _playing.Seconds : -1;

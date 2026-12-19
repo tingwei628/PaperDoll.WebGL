@@ -1,0 +1,7 @@
+{
+  "name": "paperdoll-webgl-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  }
+}

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../PaperDoll.Core.Tests/TestData.cs" Link="TestData.cs" />
+    <ProjectReference Include="../../src/PaperDoll.Core/PaperDoll.Core.csproj" />
+    <ProjectReference Include="../../src/PaperDoll.FNA/PaperDoll.FNA.csproj" />
+    <ProjectReference Include="../../lib/FNA/FNA.Core.csproj" />
+    <None Include="../../lib/fnalibs/x64/*.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

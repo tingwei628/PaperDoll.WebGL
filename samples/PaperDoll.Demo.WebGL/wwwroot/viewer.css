@@ -79,6 +79,6 @@ footer b { color: #6038c9 }
     #stage { height: 52dvh; min-height: 330px }
     .model { top: 10px; left: 12px; padding: 6px 10px }
     .zoom { bottom: 10px; left: 12px }
-    footer { position: sticky; bottom: 0; padding: 10px; font-size: 11px; gap: 4px }
+    footer { padding: 10px; font-size: 11px; gap: 4px }
     aside { border: none }
 }
