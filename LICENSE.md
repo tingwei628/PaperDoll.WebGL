@@ -16,6 +16,7 @@ PaperDoll is licensed under the BSD 2-Clause licence below. It is a port, by beh
 BSD 2-Clause License
 
 Copyright (c) 2026, Rathinosk
+Copyright (c) 2026, Tingwei (WebGL rendering backend)
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
