@@ -9,8 +9,33 @@ public static class Viewer
     private static PuppetRenderer? _renderer;
     private static PuppetBounds _bounds;
 
+    private static AnimationPlayback? _playing;
+
+    [JSImport("parameter", "viewer")]
+    private static extern void Parameter(int id, string name, bool vec2,
+        float minX, float maxX, float defaultX, float minY, float maxY, float defaultY);
+
+    [JSImport("animation", "viewer")]
+    private static extern void Animation(string name, float duration);
+
+    [JSImport("issue", "viewer")]
+    private static extern void Issue(string message);
+
     [JSExport("load")]
-    public static string Load(byte[] data)
+    public static string? Load(byte[] data)
+    {
+        try
+        {
+            return Open(data);
+        }
+        catch (Exception ex)
+        {
+            Issue(ex.Message);
+            return null;
+        }
+    }
+
+    private static string Open(byte[] data)
     {
         var puppet = Puppet.Load(data);
         var instance = puppet.CreateInstance();
@@ -22,23 +47,82 @@ public static class Viewer
         _renderer = new PuppetRenderer(puppet);
         _instance = instance;
         _bounds = instance.Bounds;
+        foreach (var p in puppet.Parameters)
+            Parameter(p.Index, p.Name, p.IsVec2, p.Min.X, p.Max.X, p.Defaults.X, p.Min.Y, p.Max.Y, p.Defaults.Y);
+        foreach (var playback in instance.Animations)
+            Animation(playback.Name, playback.Animation.Length * playback.Animation.Timestep);
+        foreach (var issue in puppet.Issues)
+            Issue(issue.ToString());
         return puppet.Meta.Name ?? "Untitled";
     }
 
+    [JSExport("parameter")]
+    public static void SetParameter(int id, float x, float y)
+    {
+        var instance = _instance!;
+        // Paused Forced lanes still own their parameters. Hand control back to the sliders.
+        Stop();
+        instance.SetParameterValue(instance.Puppet.Parameters[id], new(x, y));
+    }
+
+    [JSExport("reset")]
+    public static void Reset()
+    {
+        Stop();
+        _instance!.ResetParameters();
+        _instance.ResetPhysics();
+    }
+
+    [JSExport("physics")]
+    public static void Physics(bool enabled) => _instance!.PhysicsEnabled = enabled;
+
+    [JSExport("play")]
+    public static void Play(string name, bool loop)
+    {
+        if (_playing?.Name != name)
+            Stop();
+        _playing = _instance!.PlayAnimation(name, loop);
+    }
+
+    [JSExport("pause")]
+    public static void Pause() => _playing?.Pause();
+
+    [JSExport("loop")]
+    public static void Loop(bool enabled)
+    {
+        if (_playing is not null)
+            _playing.IsLooping = enabled;
+    }
+
+    [JSExport("stop")]
+    public static void Stop()
+    {
+        _playing?.Stop(immediate: true);
+        _playing = null;
+    }
+
+    [JSExport("loaded")]
+    public static bool Loaded() => _instance is not null;
+
+    [JSExport("collections")]
+    public static int Collections() => GC.CollectionCount(0);
+
     [JSExport("frame")]
-    public static void Frame(float seconds, int width, int height, float zoom, float panX, float panY)
+    public static float Frame(float seconds, int width, int height, float zoom, float panX, float panY)
     {
         if (_instance is not { } instance)
-            return;
+            return -1;
         instance.Update(seconds);
         float scale = PuppetRenderer.Fit(_bounds, width, height) * zoom;
         var offset = new Vector2(width * .5f + panX, height * .5f + panY) - _bounds.Center * scale;
         _renderer!.Draw(instance, width, height, scale, offset);
+        return _playing is { IsRunning: true } ? _playing.Seconds : -1;
     }
 
     [JSExport("dispose")]
     public static void Dispose()
     {
+        _playing = null;
         _renderer?.Dispose();
         _renderer = null;
         _instance = null;

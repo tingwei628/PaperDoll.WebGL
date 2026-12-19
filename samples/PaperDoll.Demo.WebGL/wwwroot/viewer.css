@@ -1,0 +1,84 @@
+* { box-sizing: border-box }
+:root { font: 14px "Segoe UI", system-ui, sans-serif; color: #24203b; --violet: #7045de; --line: #e3dfec; --muted: #736f84; accent-color: var(--violet) }
+body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0,1fr) auto }
+header, footer, h2, .model, .zoom, .transport, .times, label, button { display: flex; align-items: center; gap: 10px }
+header { padding: 14px 24px; border-bottom: 1px solid var(--line) }
+strong { font-size: 22px; letter-spacing: -.9px }
+svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; flex: none }
+.logo { width: 36px; height: 36px; stroke: none }
+.divider { width: 1px; height: 20px; background: var(--line); margin: 0 6px }
+.subtitle, p, .times, small { color: var(--muted) }
+button, select { font: inherit; color: inherit; background: white; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; height: 38px; padding: 0 13px }
+button { font-weight: 600; justify-content: center }
+button:hover { background: #f3efff }
+button.primary { color: white; background: var(--violet); border-color: transparent; padding: 0 17px }
+button.primary:hover { background: #5737c1 }
+:disabled { opacity: .6; cursor: default }
+#open, #reset, .transport label, #metrics { margin-left: auto }
+main { display: grid; grid-template-columns: minmax(0,1fr) 318px }
+#stage {
+    position: relative;
+    background: radial-gradient(#b4acda88 1px, transparent 1.4px) center / 22px 22px,
+        radial-gradient(ellipse at 50% 50%, #fff9ed 0%, #f4edff 54%, #e9e8ff);
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab }
+canvas:active { cursor: grabbing }
+.model, .zoom, #notice {
+    position: absolute; left: 24px; border: 1px solid #ded8f0; background: #ffffffef;
+    box-shadow: 0 3px 12px #4525870c; border-radius: 12px
+}
+.model { top: 24px; padding: 10px 14px; max-width: calc(100% - 48px); pointer-events: none }
+.model b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.model span { color: var(--muted); font: 12px monospace }
+i { background: #22ae85; width: 8px; height: 8px; border-radius: 100%; flex: none }
+#notice { top: 80px; right: 24px; padding: 12px; color: #ad2449; overflow-wrap: anywhere }
+.zoom { bottom: 22px; padding: 2px; gap: 0 }
+.zoom button { border: 0; background: transparent; font-size: 19px; width: 37px }
+.zoom button:hover { color: var(--violet) }
+#scale { width: 46px; text-align: center; font-size: 13px; font-weight: 600 }
+.hint { position: absolute; right: 24px; bottom: 33px; pointer-events: none }
+aside { display: flex; flex-direction: column; overflow: auto; border-left: 1px solid var(--line) }
+fieldset { padding: 0; border: 0; margin: 0; min-width: 0 }
+aside section { padding: 21px 24px; border-bottom: 1px solid var(--line) }
+h2 { margin: 0 0 17px; font-size: 16px; letter-spacing: -.3px }
+h2 svg, #reset, #sample { color: var(--violet) }
+#reset { padding: 0; height: auto; border: 0; font-size: 13px }
+select { width: 100%; background: #faf9fe; margin-bottom: 13px }
+.transport button { padding: 0 10px }
+#play { width: 94px }
+#play::before { content: ''; border: 6px solid transparent; border-left: 9px solid white; border-right: 0 }
+#play.active::before { border: 0; border-inline: 3px solid white; width: 3px; height: 12px }
+input[type=checkbox] { appearance: none; width: 34px; height: 20px; border-radius: 20px; background: #bcb8c9; cursor: pointer; margin: 0 }
+input[type=checkbox]::before { display: block; content: ''; width: 14px; height: 14px; margin: 3px; border-radius: 100%; background: white }
+input:checked { background: var(--violet) }
+input:checked::before { transform: translateX(14px) }
+progress { width: 100%; height: 5px; appearance: none; border: none; margin: 19px 0 5px; display: block }
+progress::-webkit-progress-bar { background: #ece9f6; border-radius: 6px }
+progress::-webkit-progress-value { background: var(--violet); border-radius: 6px }
+.times, #parameters output, footer { font: 12px ui-monospace, Consolas, monospace }
+.times, .physics { justify-content: space-between }
+#parameters label { flex-wrap: wrap; justify-content: space-between; font-weight: 500; gap: 4px; overflow-wrap: anywhere; margin-top: 15px }
+#parameters output { color: #6240bb; background: #f3efff; padding: 3px 7px; border-radius: 6px }
+input[type=range] { width: 100%; margin: 0; height: 18px; cursor: pointer }
+p { font-size: 12px; margin: 15px 0 0 }
+.physics { font-weight: 600 }
+details { margin-top: 15px; color: #a35522; cursor: pointer }
+pre { white-space: pre-wrap; overflow-wrap: anywhere }
+#sample { margin: auto 24px 0; padding: 24px 0; border: none; font-size: 13px }
+footer { border-top: 1px solid var(--line); color: #645e7a; background: #fcfbff; padding: 11px 24px; gap: 18px }
+footer b { color: #6038c9 }
+@media (max-width: 940px) {
+    #memory, .hint { display: none }
+}
+@media (max-width: 720px) {
+    body { display: block; height: auto }
+    header { padding: 10px 12px; gap: 5px }
+    strong { font-size: 18px }
+    header .divider, .subtitle, footer span:not(#metrics) { display: none }
+    main { display: block }
+    #stage { height: 52dvh; min-height: 330px }
+    .model { top: 10px; left: 12px; padding: 6px 10px }
+    .zoom { bottom: 10px; left: 12px }
+    footer { position: sticky; bottom: 0; padding: 10px; font-size: 11px; gap: 4px }
+    aside { border: none }
+}

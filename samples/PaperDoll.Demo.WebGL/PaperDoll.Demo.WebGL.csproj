@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/PaperDoll.WebGL/PaperDoll.WebGL.csproj" />
     <NetWasmJavaScriptModule Include="paperdoll.gl" HostSupplied="true" />
+    <NetWasmJavaScriptModule Include="viewer" HostSupplied="true" />
     <Content Include="wwwroot/**/*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
