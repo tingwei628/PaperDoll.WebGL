@@ -1,114 +1,146 @@
-# PaperDoll
+# PaperDoll.WebGL
 
-<img src="assets/paperdoll-logo.png" alt="PaperDoll logo: three paper dolls holding hands" width="128">
+<img src="assets/paperdoll-logo.png" alt="PaperDoll logo" width="96" align="right">
 
-A 2D puppet runtime for .NET, [FNA](https://fna-xna.github.io/) and [MonoGame](https://monogame.net/). PaperDoll loads rigged cutout puppets in the Inochi2D format (`.inp`, `.inx`), evaluates their parameters, deforms their meshes, runs their physics and animations, and draws them through FNA or MonoGame. Several puppets can be on screen at once, each with its own state.
+**Run Inochi2D puppets in the browser with C#, WebAssembly and WebGL 2.** Open a local `.inp` or `.inx` file, adjust its pose, play animations and see how the rig responds to movement. The viewer runs entirely in the browser and keeps your model on your device.
 
-It is an open-source C# port, by behaviour, of [Inochi2D](https://github.com/Inochi2D/inochi2d) and [nijilive](https://github.com/nijigenerate/nijilive), with [nicxlive](https://github.com/nijigenerate/nicxlive) as a secondary reference. The originals are written in D and C++; PaperDoll follows their behaviour and structure but is written anew in C#, with no code copied from them. It reads puppets made with Inochi Creator, nijigenerate and Mannequin Character Generator; it does not edit or write them.
+This fork of [Rathinosk’s PaperDoll](https://github.com/rathinosk/PaperDoll) adds an experimental WebGL renderer and a static viewer. [NetWasm](https://github.com/zion-sati/NetWasm) compiles the same C# library that powers the FNA and MonoGame demos to WebAssembly.
 
-## Features
+[Run the viewer](#run-the-viewer) · [WebGL support](#webgl-support) · [Compare with FNA](#compare-with-fna) · [Desktop demos](#desktop-demos-and-tools) · [Documentation](#documentation)
 
-- **The INP1 format** (`.inp`, `.inx`) from Inochi Creator 0.7 and 0.8, nijigenerate and Mannequin Character Generator; PNG and TGA textures
-- **Parameters**: 1D and 2D, all five merge modes, Nearest, Linear and Cubic keyforms, binding transforms, z-sort, opacity, tints and mesh deforms
-- **MeshGroup deformation**: a deformed mesh bends the Parts and nodes below it, triangle by triangle
-- **Masks and blend modes**: `Mask` and `DodgeMask`, Mask nodes, all nineteen blend modes (the advanced ones with their real equations), and Composites drawn as layers
-- **Physics**: SimplePhysics pendulums and spring pendulums, stepped per instance; optionally swinging when the game moves the puppet
-- **Animations**: looping, lead-in and lead-out, every lane interpolation, several at once, without overwriting the values the game sets
-- **Many puppets at once**: one loaded puppet shared by any number of instances, each with its own time step, parameters, physics and animations
-- **Fast and lean**: no allocations per frame once warmed up; textures cropped and packed into atlases, so many parts share a draw call; optional half-size textures
-- **Engine-free core**: `PaperDoll.Core` is fully managed, reflection-free, and trimming- and NativeAOT-safe, with draw lists any renderer can use
+## Run the viewer
 
-[docs/features.md](docs/features.md) has the full list, including what is not supported.
+Use PowerShell 7, Node.js 22 and .NET SDK 10.0.303 or a later 10.0 release. The viewer requires WebGL 2 with a stencil buffer and has been tested in desktop Chrome.
 
-## Quick look
-
-```csharp
-var puppet = Puppet.Load("character.inx");                   // immutable, shared by its instances
-var instance = puppet.CreateInstance();                      // one per copy on screen
-instance.PlayAnimation("Blink", loop: true);
-instance.SetParameterValue(puppet.FindParameter("Head:: Yaw-Pitch")!, new(0.5f, 0));
-instance.Update(deltaSeconds);                               // parameters, animations, physics, deformation
-renderer.Draw(instance, textures, placement);                // PaperDoll.FNA or PaperDoll.MonoGame
+```powershell
+git clone https://github.com/tingwei628/PaperDoll.WebGL.git
+cd PaperDoll.WebGL
+./scripts/webgl.ps1 -Serve
 ```
 
-## Documentation
+The script starts a local server. Keep the terminal running and open **[http://127.0.0.1:5080/](http://127.0.0.1:5080/)** in your browser. The viewer requires HTTP or HTTPS, so opening `index.html` directly from disk will fail.
 
-- [docs/getting-started.md](docs/getting-started.md): from a puppet file to the screen, with parameters, animations, physics and drawing
-- [docs/api.md](docs/api.md): the public types, their lifetimes, threading, and the order a game calls them in
-- [docs/features.md](docs/features.md): what PaperDoll supports of the format, and how each feature behaves
-- [docs/faq.md](docs/faq.md): common questions, from which files load to placing puppets and swinging physics
-- [docs/design/](docs/design/README.md): why PaperDoll is built the way it is
-- [docs/attribution.md](docs/attribution.md): the projects PaperDoll is ported from, and the outside code it uses
+The included [Mochi](samples/PaperDoll.Demo.WebGL/wwwroot/mochi.inp) puppet starts playing **Float**. Try these controls first.
 
-## NuGet Packages
-
-| Package | Contents |
+| To try | What to do |
 | --- | --- |
-| [`PaperDoll.Core`](https://www.nuget.org/packages/PaperDoll.Core) | Engine-free and fully managed: the format parser, node tree, parameters, deformers, physics, animations and draw order. Its output per drawable is plain arrays (positions, UVs, indices, opacity, blend mode, masks, draw order) |
-| [`PaperDoll.FNA`](https://www.nuget.org/packages/PaperDoll.FNA) | A thin renderer that draws Core's output through FNA, with masks, blend modes and texture atlases. Built against FNA 26.10; the game brings FNA itself |
-| [`PaperDoll.MonoGame`](https://www.nuget.org/packages/PaperDoll.MonoGame) | The same renderer for MonoGame 3.8.6 (DesktopGL or WindowsDX). Built against MonoGame; the game brings its MonoGame platform package |
+| Animation | Switch to **Peek**, pause, resume or toggle **Loop**. |
+| Mesh deformation | Move **Sway** to stop playback and bend the ribbons. **Reset** restores the default pose. |
+| Camera | Drag to pan, scroll to zoom and use **Fit model** to recenter. |
+| Your own puppet | Choose **Open model** and select an INP1 file. **Load sample** returns to Mochi. |
+| Physics | Load a rig with physics, such as Aka or Midori. Drag and release it, then repeat with **Physics** off. Mochi has no physics drivers. |
 
-## Demo and tools
+### Publish a static site
 
-The repository has a demo that shows up to five puppets at once, each placed and scaled on its own, with an ImGui panel of parameter sliders, physics and animation controls, a texture browser and a blend-mode test scene. It runs on FNA (`samples/PaperDoll.Demo`) or MonoGame (`samples/PaperDoll.Demo.MonoGame`, which opens puppet files dropped on its window), on Windows x64 for now:
+Run `./scripts/webgl.ps1` without arguments to publish to `artifacts/webgl/`. Serve the entire directory over HTTPS with `application/wasm` for `.wasm` and a JavaScript MIME type for `.mjs`. Node.js is only needed for local serving and browser tests. See [static hosting](docs/webgl-poc.md#static-hosting) for deployment details.
+
+## WebGL support
+
+[PaperDoll.Core](src/PaperDoll.Core) reads the model and evaluates animation, parameters, physics, MeshGroup deformation and draw order. The [C# renderer](src/PaperDoll.WebGL/PuppetRenderer.cs) submits the resulting meshes and layers to the [WebGL host and shaders](src/PaperDoll.WebGL/webgl.mjs). The [viewer](samples/PaperDoll.Demo.WebGL) provides the controls and frame loop.
+
+| Area | Browser support |
+| --- | --- |
+| Models | INP1 `.inp` and `.inx` files with PNG or TGA textures, one puppet at a time |
+| Rendering | Indexed meshes, mipmaps, `preservePixels`, opacity, tint and screen tint |
+| Masks and layers | Textured and mesh masks, `Mask`, `DodgeMask` and nested `Composite` layers |
+| Blending | All 19 Part blend modes, including Multiply, Screen and ClipToLower |
+
+**Current limits.** The viewer does not support INP2, BC7, emission or lighting maps, or `DestinationIn` on Composites. Large files can pause the page during decoding. Other browser engines and physical mobile devices remain unverified. See the [renderer notes](docs/webgl-poc.md#rendering-and-interop) for details.
+
+## Compare with FNA
+
+Run the following commands from the repository root. Browser tests require npm and an installed Chrome browser. FNA comparisons also require Windows x64 and a graphics device.
+
+| Command | What it checks |
+| --- | --- |
+| `./scripts/webgl.ps1 -Test` | Core tests and headless Chrome checks for rendering, animation, physics, controls and WebGL resource cleanup |
+| `./scripts/webgl.ps1 -CompareFna` | All of the above plus pixel comparisons against live FNA renders |
+| `./scripts/webgl.ps1 -Official` | All of the above plus the official Aka and Midori rigs |
+
+For `-Official`, download the original [Inochi2D example models](https://github.com/Inochi2D/example-models) and place `Aka.inx` and `Midori.inx` in `.samples/inochi3d-samples/`. The [model guide](docs/webgl-poc.md#aka-and-midori) includes direct downloads and SHA-256 hashes. After the run, open `artifacts/official/comparison.html` to inspect the renders side by side.
+
+**Why is Play disabled for Aka and Midori?** Neither original contains animation clips. The tests capture six poses per original, including a wink at 4× zoom and a pan with physics on and off. Three more captures use a separate copy with a test clip to check playback, pause and looping.
+
+All 18 comparisons passed at 640 × 800 on desktop Chrome. For each capture, the test averages the absolute RGBA channel differences over pixels visible in either image. The table reports the highest of those averages on a 0–255 scale. Lower values indicate closer agreement with FNA.
+
+| Model | Captures passed | Highest mean error | WebGL draws per neutral frame |
+| --- | ---: | ---: | ---: |
+| Aka | 9 / 9 | 0.744 | 94 |
+| Midori | 9 / 9 | 0.768 | 101 |
+
+See the [measurements and test environment](docs/webgl-poc.md#results-on-windows-x64) for frame timings, memory use, hardware and test limits.
+
+## Desktop demos and tools
+
+The original Windows x64 demos can display up to five puppets at once. Their ImGui controls include parameter sliders, animation playback, physics, a texture browser and a blend-mode test scene.
 
 ```sh
-dotnet run --project samples/PaperDoll.Demo -- [puppet files...]
-dotnet run --project samples/PaperDoll.Demo -- [puppet files...] --play Blink --set "Head:: Yaw-Pitch=0.5,0"
-dotnet run --project samples/PaperDoll.Demo -- --test-scene                          # every blend mode
-dotnet run --project samples/PaperDoll.Demo -c Release -- [puppet files...] --bench   # frame time, allocations, draw calls, GPU memory
-dotnet run --project samples/PaperDoll.Demo.MonoGame -- [puppet files...]             # MonoGame DesktopGL
-dotnet run --project samples/PaperDoll.Demo.MonoGame -p:MonoGameBackend=WindowsDX -- [puppet files...]
+dotnet run --project samples/PaperDoll.Demo -- character.inx
+dotnet run --project samples/PaperDoll.Demo -- character.inx --play Blink --set "Head:: Yaw-Pitch=0.5,0"
+dotnet run --project samples/PaperDoll.Demo -- --test-scene
+dotnet run --project samples/PaperDoll.Demo -c Release -- character.inx --bench
+dotnet run --project samples/PaperDoll.Demo.MonoGame -- character.inx
+dotnet run --project samples/PaperDoll.Demo.MonoGame -p:MonoGameBackend=WindowsDX -- character.inx
 ```
 
-Other demo options: `--screenshot <png>` (with `--frames <n>`), `--no-physics`, `--no-atlas` and `--texture-scale <1|0.5|0.25|0.125>`.
+Replace `character.inx` with your own file and use animation and parameter names from its rig. The demos also accept `--screenshot <png>` with `--frames <n>`, `--no-physics`, `--no-atlas` and `--texture-scale <1|0.5|0.25|0.125>`.
 
-Each release on GitHub has the demo as a ready-to-run download (`PaperDoll-Demo-<version>-win-x64.zip`: both demos, binaries only), and the `paperdoll` tool for Windows, Linux and macOS. Puppets to try: Inochi2D's example models, Aka and Midori, at <https://github.com/Inochi2D/example-models>.
-
-The `paperdoll` command-line tool (`src/PaperDoll.Tools`) prints a puppet's tree, parameters, animations and textures (`inspect`), reports what in a puppet PaperDoll skips or ignores (`validate`), and replays regression snapshots saved from the demo (`snapshots`):
+The [command-line tool](src/PaperDoll.Tools) inspects models, reports unsupported data and replays regression snapshots.
 
 ```sh
 dotnet run --project src/PaperDoll.Tools -- inspect character.inx --section params
 dotnet run --project src/PaperDoll.Tools -- validate puppets/
 ```
 
-## WebGL 2 browser preview
+### NuGet packages
 
-The experimental [NetWasm viewer](docs/webgl-poc.md) runs the same C# Core in a browser. Start from the repository root with PowerShell 7, .NET 10 SDK 10.0.303 or newer in the 10.0 line and Node 22.
+The WebGL proof of concept builds from source. The existing packages cover the shared runtime and desktop renderers.
 
-```powershell
-./scripts/webgl.ps1 -Serve
+| Package | Contents |
+| --- | --- |
+| [`PaperDoll.Core`](https://www.nuget.org/packages/PaperDoll.Core) | Managed INP1 parser, parameter evaluation, mesh deformation, physics, animation and draw lists |
+| [`PaperDoll.FNA`](https://www.nuget.org/packages/PaperDoll.FNA) | Renderer for [FNA](https://fna-xna.github.io/) 26.10 with texture atlases and batching |
+| [`PaperDoll.MonoGame`](https://www.nuget.org/packages/PaperDoll.MonoGame) | Renderer for [MonoGame](https://monogame.net/) 3.8.6 with the HiDef profile on DesktopGL or WindowsDX |
+
+### Quick look
+
+In a desktop game, load the puppet once and create an instance for each copy on screen. See the [complete game example](docs/getting-started.md#a-puppet-on-screen) for graphics setup, placement and resource disposal.
+
+```csharp
+// Load once from the repository root.
+var puppet = Puppet.Load("samples/PaperDoll.Demo.WebGL/wwwroot/mochi.inp");
+var textures = new PuppetTextures(GraphicsDevice, puppet);
+var renderer = new PuppetRenderer(GraphicsDevice);
+var instance = puppet.CreateInstance();
+instance.PlayAnimation("Float", loop: true);
+
+// Run each frame with the elapsed time in seconds.
+instance.Update(deltaSeconds);
+renderer.Draw(instance, textures, placement);
 ```
 
-Open [the local viewer](http://127.0.0.1:5080/). The included Mochi puppet starts playing Float. Drag to pan, scroll to zoom, or move Sway to stop playback and deform the ribbons. Open model loads a local INP1 `.inp` or `.inx` in the page. The [WebGL guide](docs/webgl-poc.md) covers browser tests, differences from the desktop renderers and static hosting.
+### Building from source
 
-```powershell
-./scripts/webgl.ps1                 # publish the site to artifacts/webgl
-./scripts/webgl.ps1 -Test           # also test Core and run Chrome headless
-./scripts/webgl.ps1 -CompareFna     # also compare with FNA on Windows x64
-./scripts/webgl.ps1 -Official       # also compare local copies of Aka and Midori
-```
-
-See the [Aka and Midori comparison](docs/webgl-poc.md#aka-and-midori) for the required LFS files, measurements and the local side-by-side viewer.
-
-## Building from source
+The solution builds the shared runtime, desktop projects and tools. Use [the WebGL script](scripts/webgl.ps1) separately for the browser projects.
 
 ```sh
-dotnet build PaperDoll.slnx
-dotnet test --solution PaperDoll.slnx
-dotnet pack src/PaperDoll.Core -c Release    # and src/PaperDoll.FNA, src/PaperDoll.MonoGame
+dotnet build PaperDoll.slnx -c Release
+dotnet test --solution PaperDoll.slnx -c Release --no-build
+dotnet pack src/PaperDoll.Core -c Release
 ```
 
-A clean clone builds with no other downloads besides NuGet: FNA's source, its Windows x64 native libraries and ImGui.NET are in `lib/`, and the compiled shaders are committed (rebuilding them after editing `PaperDoll.fx` needs fxc and mgfxc; see the scripts in each renderer's `Shaders/` folder). Sample puppets are not in the repository; tests that need them skip unless a `.samples/` folder (or `PAPERDOLL_SAMPLES`) points at some.
+The repository includes FNA source, Windows x64 native libraries, ImGui.NET and compiled desktop shaders. Rebuilding `PaperDoll.fx` requires fxc and mgfxc. Tests that need external puppets look in `.samples/` or the directory specified by `PAPERDOLL_SAMPLES`. See [desktop test notes](docs/webgl-poc.md#validation-on-windows-x64) for running test assemblies separately if the combined runner fails.
 
-## Requirements
+## Documentation
 
-- .NET 10 (`net10.0`)
-- FNA 26.10, for `PaperDoll.FNA` and its demo (the repository carries it in `lib/`, with FNA's Windows x64 native libraries)
-- MonoGame 3.8.6 with the HiDef profile, DesktopGL or WindowsDX, for `PaperDoll.MonoGame` and its demo (from NuGet)
+- [WebGL guide](docs/webgl-poc.md) covers NetWasm integration, rendering, deployment and validation.
+- [Getting started](docs/getting-started.md) walks through loading and drawing a puppet in a desktop game.
+- [API reference](docs/api.md) explains public types, lifetimes, threading and update order.
+- [Features](docs/features.md) and [FAQ](docs/faq.md) describe the file format, runtime behaviour and common issues.
+- [Design notes](docs/design/README.md) explain the implementation choices.
 
-## Licence
+## Licence and credits
 
-BSD 2-Clause, the same as the projects it ports. See [LICENSE.md](LICENSE.md) for PaperDoll's notice and the upstream notices.
+[PaperDoll](https://github.com/rathinosk/PaperDoll) was created by [Rathinosk](https://rathinosk.com). It reimplements the behaviour of [Inochi2D](https://github.com/Inochi2D/inochi2d) and [nijilive](https://github.com/nijigenerate/nijilive) in C#, with [nicxlive](https://github.com/nijigenerate/nicxlive) as a secondary reference.
 
-PaperDoll is made by Rathinosk: <https://rathinosk.com>.
+PaperDoll and the included Mochi sample use the [BSD 2-Clause licence](LICENSE.md). See [attribution and third-party licences](docs/attribution.md) for upstream notices and NetWasm terms. The optional Aka and Midori models were designed and rigged by seagetch and are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
