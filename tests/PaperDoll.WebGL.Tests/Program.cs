@@ -76,6 +76,8 @@ if (args.Contains("--fna"))
     ((IGraphicsDeviceManager)manager).CreateDevice();
     Render(game.GraphicsDevice, pixels, "pixels");
     Render(game.GraphicsDevice, mochi, "mochi");
+    if (args.Contains("--official"))
+        OfficialModels.Run(game.GraphicsDevice);
 }
 
 static byte[] Solid(params byte[] color) => [.. Enumerable.Range(0, 32 * 32).SelectMany(_ => color)];

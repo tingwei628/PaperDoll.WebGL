@@ -1,6 +1,6 @@
 # Run from a checkout with PowerShell 7. The default builds and publishes only the static site.
 [CmdletBinding()]
-param([switch]$Test, [switch]$CompareFna, [switch]$Serve)
+param([switch]$Test, [switch]$CompareFna, [switch]$Official, [switch]$Serve)
 
 $ErrorActionPreference = 'Stop'
 $originalPath = $env:PATH
@@ -25,17 +25,22 @@ try {
         if (!(Test-Path -LiteralPath "artifacts/webgl/$file" -PathType Leaf)) { throw "Missing $file" }
     }
 
-    if ($Test -or $CompareFna) {
+    if ($Test -or $CompareFna -or $Official) {
         dotnet test --project tests/PaperDoll.Core.Tests -c Release
         if ($LASTEXITCODE) { throw 'Core tests failed' }
         $options = @()
-        if ($CompareFna) { $options += '--fna' }
+        if ($CompareFna -or $Official) { $options += '--fna' }
+        if ($Official) { $options += '--official' }
         dotnet run --project $tests -c Release -- @options
         if ($LASTEXITCODE) { throw 'Fixture or reference rendering failed' }
         npm ci --prefix $tests --ignore-scripts --no-audit --no-fund
         if ($LASTEXITCODE) { throw 'Playwright restore failed' }
         node "$tests/browser.mjs" @options
         if ($LASTEXITCODE) { throw 'Browser validation failed' }
+        if ($Official) {
+            node "$tests/official.mjs"
+            if ($LASTEXITCODE) { throw 'Official model comparison failed' }
+        }
     }
 
     if ($Serve) {

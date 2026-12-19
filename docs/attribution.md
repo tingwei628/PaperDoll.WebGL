@@ -30,4 +30,6 @@ The demos in the repository also use FNA's native libraries (zlib), the DirectX 
 
 The WebGL renderer follows the repository's PaperDoll.fx and BlendModes.cs. The original Mochi INP1 fixture is distributed under this fork's BSD-2-Clause licence. No external puppet is bundled.
 
+The optional local WebGL tests use [Aka and Midori](https://github.com/Inochi2D/example-models), designed and rigged by seagetch, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Tests render the originals in several poses and add an animation named Probe to temporary copies. The originals, modified copies and captures stay outside the website and source distribution.
+
 The [NetWasm](https://github.com/zion-sati/NetWasm) 0.17.1 compiler and SDK use the NetWasm Community License 1.0. The browser host and runtime packages carry separate MIT notices, copyright © 2026 Zion Sati and NetWasm contributors. The static publish includes the runtime pack's licence bundle in `licenses/NetWasm.txt`, with the .NET Foundation and third-party notices in `licenses/dotnet/`. The site also includes the original PaperDoll and upstream notices in `LICENSE.md`. [Playwright Core](https://github.com/microsoft/playwright) (Apache-2.0) runs only in the test harness.
