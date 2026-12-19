@@ -86,7 +86,10 @@ Open [the local viewer](http://127.0.0.1:5080/). The included Mochi puppet start
 ./scripts/webgl.ps1                 # publish the site to artifacts/webgl
 ./scripts/webgl.ps1 -Test           # also test Core and run Chrome headless
 ./scripts/webgl.ps1 -CompareFna     # also compare with FNA on Windows x64
+./scripts/webgl.ps1 -Official       # also compare local copies of Aka and Midori
 ```
+
+See the [Aka and Midori comparison](docs/webgl-poc.md#aka-and-midori) for the required LFS files, measurements and the local side-by-side viewer.
 
 ## Building from source
 
