@@ -1,30 +1,46 @@
+using System.Numerics;
 using System.Runtime.InteropServices.JavaScript;
 using PaperDoll;
+using PaperDoll.WebGL;
 
 public static class Viewer
 {
-    [JSImport("upload", "viewer")]
-    private static extern void Upload(ReadOnlySpan<byte> pixels, int width, int height);
+    private static PuppetInstance? _instance;
+    private static PuppetRenderer? _renderer;
+    private static PuppetBounds _bounds;
 
     [JSExport("load")]
     public static string Load(byte[] data)
     {
-        try
-        {
-            var puppet = Puppet.Load(data);
-            using var stream = new MemoryStream(data);
-            if (Puppet.Load(stream).Nodes.Count != puppet.Nodes.Count ||
-                Puppet.Load("/mochi.inp").Nodes.Count != puppet.Nodes.Count)
-                return "Load overload mismatch";
-            var instance = puppet.CreateInstance();
-            instance.Update(0.01f);
-            var image = puppet.Textures[0].Decode();
-            Upload(image.Rgba, image.Width, image.Height);
-            return $"{puppet.Meta.Name} / {instance.DrawList.Count} draw items / {puppet.Textures.Count} textures / {GC.CollectionCount(0)} collections";
-        }
-        catch (Exception ex)
-        {
-            return ex.Message;
-        }
+        var puppet = Puppet.Load(data);
+        var instance = puppet.CreateInstance();
+        instance.Update(0);
+        if (instance.Bounds.IsEmpty)
+            throw new PuppetFormatException("No visible mesh in the initial pose.");
+
+        Dispose();
+        _renderer = new PuppetRenderer(puppet);
+        _instance = instance;
+        _bounds = instance.Bounds;
+        return puppet.Meta.Name ?? "Untitled";
+    }
+
+    [JSExport("frame")]
+    public static void Frame(float seconds, int width, int height, float zoom, float panX, float panY)
+    {
+        if (_instance is not { } instance)
+            return;
+        instance.Update(seconds);
+        float scale = PuppetRenderer.Fit(_bounds, width, height) * zoom;
+        var offset = new Vector2(width * .5f + panX, height * .5f + panY) - _bounds.Center * scale;
+        _renderer!.Draw(instance, width, height, scale, offset);
+    }
+
+    [JSExport("dispose")]
+    public static void Dispose()
+    {
+        _renderer?.Dispose();
+        _renderer = null;
+        _instance = null;
     }
 }

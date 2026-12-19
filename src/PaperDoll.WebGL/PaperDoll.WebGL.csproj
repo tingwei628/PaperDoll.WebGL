@@ -1,0 +1,10 @@
+<Project Sdk="NetWasm.Sdk/0.17.1">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PaperDoll.Core/PaperDoll.Core.csproj" />
+    <Content Include="webgl.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

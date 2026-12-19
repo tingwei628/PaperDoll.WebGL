@@ -6,8 +6,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/PaperDoll.Core/PaperDoll.Core.csproj" />
-    <NetWasmJavaScriptModule Include="viewer" HostSupplied="true" />
+    <ProjectReference Include="../../src/PaperDoll.WebGL/PaperDoll.WebGL.csproj" />
+    <NetWasmJavaScriptModule Include="paperdoll.gl" HostSupplied="true" />
     <Content Include="wwwroot/**/*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
