@@ -72,6 +72,22 @@ dotnet run --project src/PaperDoll.Tools -- inspect character.inx --section para
 dotnet run --project src/PaperDoll.Tools -- validate puppets/
 ```
 
+## WebGL 2 browser preview
+
+The experimental [NetWasm viewer](docs/webgl-poc.md) runs the same C# Core in a browser. Start from the repository root with PowerShell 7, .NET 10 SDK 10.0.303 or newer in the 10.0 line and Node 22.
+
+```powershell
+./scripts/webgl.ps1 -Serve
+```
+
+Open [the local viewer](http://127.0.0.1:5080/). The included Mochi puppet starts playing Float. Drag to pan, scroll to zoom, or move Sway to stop playback and deform the ribbons. Open model loads a local INP1 `.inp` or `.inx` in the page. The [WebGL guide](docs/webgl-poc.md) covers browser tests, differences from the desktop renderers and static hosting.
+
+```powershell
+./scripts/webgl.ps1                 # publish the site to artifacts/webgl
+./scripts/webgl.ps1 -Test           # also test Core and run Chrome headless
+./scripts/webgl.ps1 -CompareFna     # also compare with FNA on Windows x64
+```
+
 ## Building from source
 
 ```sh

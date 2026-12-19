@@ -1,4 +1,4 @@
-<Project Sdk="NetWasm.Sdk/0.17.1">
+<Project Sdk="NetWasm.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-netwasm</TargetFramework>
     <OutputType>JsModule</OutputType>
@@ -10,5 +10,10 @@
     <NetWasmJavaScriptModule Include="paperdoll.gl" HostSupplied="true" />
     <NetWasmJavaScriptModule Include="viewer" HostSupplied="true" />
     <Content Include="wwwroot/**/*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../LICENSE.md" Link="LICENSE.md" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../docs/attribution.md" Link="docs/attribution.md" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NetWasmRuntimePackRoot)/../LICENSE.txt" Link="licenses/NetWasm.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)netwasm.app.ref/$(NetWasmSdkPackageVersion)/licenses/Microsoft.NETCore.App.Ref/*.TXT"
+             Link="licenses/dotnet/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

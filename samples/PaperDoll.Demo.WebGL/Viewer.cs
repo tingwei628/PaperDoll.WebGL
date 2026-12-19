@@ -52,6 +52,14 @@ public static class Viewer
             Animation(playback.Name, playback.Animation.Length * playback.Animation.Timestep);
         foreach (var issue in puppet.Issues)
             Issue(issue.ToString());
+        foreach (var node in puppet.Nodes)
+        {
+            if (node is Part part && part.TextureSlots.Count(slot => slot.HasValue) > 1)
+            {
+                Issue("Only the first non-empty texture slot is rendered. Emission and lighting maps are unsupported.");
+                break;
+            }
+        }
         return puppet.Meta.Name ?? "Untitled";
     }
 

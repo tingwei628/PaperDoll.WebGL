@@ -1,5 +1,53 @@
 # WebGL proof of concept
 
+## Build and run
+
+Use .NET SDK 10.0.303 or later in the 10.0 line, PowerShell 7 and Node 22. The browser requires WebGL 2 with a stencil buffer and a secure context (HTTPS or loopback HTTP). The SDK version is pinned in global.json. The WebGL projects are entry points outside PaperDoll.slnx so that building or packing the desktop projects needs no NetWasm host tools.
+
+Run the following from the checkout root.
+
+```powershell
+./scripts/webgl.ps1                  # Release publish to artifacts/webgl
+./scripts/webgl.ps1 -Serve           # publish and serve at http://127.0.0.1:5080/
+./scripts/webgl.ps1 -Test            # publish, Core tests, fixture checks, browser tests
+./scripts/webgl.ps1 -CompareFna      # as above, plus live desktop references on Windows x64
+```
+
+The script uses a local .libraries/dotnet/dotnet.exe when present on Windows and restores from nuget.org unless RestoreSources is set. It restores the original environment on exit. The test options need npm and installed Chrome. Set CHROME_CHANNEL to `msedge` to select an installed Edge instead. A trusted enterprise root may require `$env:NODE_OPTIONS='--use-system-ca'` for npm. Only the test code depends on playwright-core. FNA comparison needs a graphics device and the vendored Windows x64 libraries.
+
+For direct builds with the SDK on PATH, use these commands. Publish includes the build. The last command only serves the files.
+
+```sh
+dotnet build src/PaperDoll.WebGL -c Release
+dotnet publish samples/PaperDoll.Demo.WebGL -c Release -o artifacts/webgl
+node tests/PaperDoll.WebGL.Tests/serve.mjs --serve
+```
+
+Open the [viewer](http://127.0.0.1:5080/). Float autoplays on Mochi. Select Peek, pause and resume, stop or toggle looping. A paused Forced lane still drives a parameter, so moving a slider stops playback before setting the host value. Sliders display host inputs. Reset returns to the default pose. Drag to move the puppet, use the wheel or zoom buttons and fit to recenter. Panning also moves the physics anchor. Mochi has no physics driver. The generated `artifacts/checks/spring.inp` exercises the Physics toggle. Open model uses the browser file picker and reads INP1 bytes locally. Load sample returns to Mochi.
+
+## Rendering and interop
+
+The demo is a page-hosted JsModule. JavaScript opens the generated module with two providers. The viewer provider builds DOM controls from C# metadata. The paperdoll.gl provider owns the WebGL context. requestAnimationFrame calls the frame export with elapsed time (capped at 100 ms after a stall), drawing-buffer size, pan and zoom. The C# viewer advances PuppetInstance. PaperDoll.WebGL.PuppetRenderer maps the initial bounds to a stationary camera, traverses the evaluated list and submits draws. All animation, deformation and physics are Core code.
+
+The module hosts one renderer and one model at a time. Dispose before replacement. UVs and ushort indices upload once per drawable to a vertex array object. A synchronous import streams the current Vector2 positions as a float view of Wasm memory. Texture decode is synchronous at load time. The shader source is embedded in webgl.mjs. Reuse that file with the renderer project reference, declare the host-supplied module as in the demo project and pass `createWebGL(canvas).imports` under `paperdoll.gl` to open. Supply pixel placement to Draw after updating the instance. The host owns the whole canvas.
+
+| Feature | Current scope |
+| --- | --- |
+| Parts | Indexed triangles, linear PNG/TGA sampling, transparent UVs outside the unit square, premultiplied source-over, opacity, tint and screen tint. Invalid triangle or UV data raises an error. |
+| Mask and DodgeMask | Two stencil bits represent inclusion and exclusion. A textured source must exceed its threshold. A Mask node uses the mesh. Hidden sources still contribute. |
+| Composite | Nested full-canvas RGBA8 + stencil framebuffers reused by depth. Apply layer color, blending and masks on exit. DestinationIn on a Composite is explicitly rejected because it would erase pixels outside a bounded layer. |
+| Fixed-function blending | Normal, LinearDodge, AddGlow, Subtract, Inverse, DestinationIn on Parts, ClipToLower and SliceFromLower. |
+| Shader blending | Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn, HardLight, SoftLight, Difference and Exclusion. Each copies the current framebuffer for backdrop sampling. |
+| Missing or limited | No atlas, cropping, batching across parts, mipmaps, texture downscaling, emission or lighting. Extra texture maps produce a viewer warning. No INP2 or BC7. Unsupported or corrupt nonempty textures fail load. A model needs visible initial bounds. |
+
+The FNA implementation can overwrite a DodgeMask hole when an overlapping Mask is listed later. This was visible in the reversed test scene. The browser follows DrawItem's inclusion-minus-exclusion contract in either order. The FNA comparison uses Mask first. Edge filtering also differs because desktop textures have padded borders and mipmaps.
+
+Large files can block the page during parsing or decoding and exhaust Wasm or GPU memory. Full-screen layer allocation and backdrop copies can dominate larger scenes. Browser context loss suspends drawing. Reopen the model after restoration. Verification used original small fixtures on desktop Chrome, including a narrow viewport. Complex third-party rigs, other engines and physical mobile devices remain unverified.
+
+## Static hosting
+
+Serve the entire contents of `artifacts/webgl/` without rewriting names. Keep the browser manifest, generated modules, Wasm, HTML, CSS, JS, model and notices together. Use JavaScript MIME types for .mjs and application/wasm for .wasm. Opening index.html via file URLs will fail. An existing [Cloudflare Workers Static Assets configuration](https://developers.cloudflare.com/workers/static-assets/) can point `assets.directory` at `./artifacts/webgl` relative to a root configuration file. No server API or Worker handler is needed. The local test server binds only to loopback. No cloud deployment was made.
+
 ## Desktop baseline
 
 The starting point is `b6f126a` on the fork. The solution targets .NET 10 and uses Microsoft.Testing.Platform with xUnit v3 4.0.1. Versions come from Directory.Packages.props. PaperDoll.Core enables AOT and trimming analysis and depends on StbImageSharp 2.30.15. Tools and Snapshots consume Core for inspection and pose regression. The desktop demos include ImGui and Windows native dependencies.
@@ -26,7 +74,6 @@ The system had SDK 11 only. A repository-local .NET SDK 10.0.405 under .librarie
 
 DesktopGL RenderTests.FilterLeavesItemsOut read transparent black where it expected opaque red. The combined run reported the same pixel failure. The skipped tests depend on external samples or snapshots absent here. Keep these failures visible when comparing subsequent runs.
 
-
 ## NetWasm compatibility
 
 Use the [NetWasm SDK quickstart](https://github.com/zion-sati/NetWasm/blob/6bb456bed8b27139718147b1a163290faddedbbb/docs/sdk-quickstart.md) and [interop contract](https://github.com/zion-sati/NetWasm/blob/6bb456bed8b27139718147b1a163290faddedbbb/docs/javascript-interop.md) for version 0.17.1. The SDK's Sdk.targets selects raw Wasm for JsModule. Hosting's browser-raw-export-session.mjs binds the declared host modules. managed-interop-memory-codec.mjs constructs checked, aligned typed views into linear memory for synchronous imports. Consume those views before returning, without re-entering Wasm. JSExport numeric array arguments are copied.
@@ -35,3 +82,22 @@ At the compatibility checkpoint, an HTTP-served Release JsModule in headless Chr
 
 `mochi.inp` is an original BSD-2-Clause INP1 test fixture for this fork. Seven premultiplied PNG cutouts make up a jellyfish, bubbles and stars. Sway and Pulse bind vertex offsets, Look and Lift translate parts, and Float and Peek are keyed animation lanes. It uses no third-party model or artwork.
 
+## Validation on Windows x64
+
+Release build and desktop regression checks repeated after the changes produced the exact counts in the baseline table. The same DesktopGL FilterLeavesItemsOut assertion failed at RenderTests.cs line 187. Core, FNA, WindowsDX, the upstream test sources, the solution and the original licence are unchanged. The four DLL runs avoid the combined runner's handshake failure. To reproduce after a Release solution build, run each assembly separately.
+
+```powershell
+dotnet build PaperDoll.slnx -c Release
+dotnet tests/PaperDoll.Core.Tests/bin/Release/net10.0/PaperDoll.Core.Tests.dll
+dotnet tests/PaperDoll.FNA.Tests/bin/Release/net10.0/PaperDoll.FNA.Tests.dll
+dotnet tests/PaperDoll.MonoGame.Tests/bin/Release/net10.0/PaperDoll.MonoGame.Tests.dll
+dotnet tests/PaperDoll.MonoGame.Tests/bin/Release/net10.0-windows/PaperDoll.MonoGame.Tests.dll
+```
+
+The WebGL test directory contains a .NET fixture and reference executable plus a Playwright Core harness. Run the script above because the browser suite is separate from dotnet test. Results go to `artifacts/checks/`.
+
+- Core verified the Sway keyform moves the last ribbon vertex by 54 puppet pixels in X. Browser readback changed for Sway and Float, returned to the neutral image on reset, held on pause, wrapped on loop and ended after disabling loop. The spring fixture produced a different image after panning with physics enabled and disabled.
+- The pixel scene covers PNG and RLE TGA, z-order, all 19 Part blend modes, opacity and both tints, textured and shape mask sources, reversed mask order and nested framebuffers. Against the live FNA Vulkan reference the mean absolute difference across all 512 × 512 RGBA channel values on a 0–255 scale was 1.226 for the pixel scene and 0.622 for Mochi. The test checks key pixels within two levels and requires mean image error below two when comparing with FNA.
+- Headless Chrome 159.0.8154.110 rendered the published site over loopback HTTP. Checks included the .inx file input, invalid file reporting, slider reset, animation selection, zoom, resizing, context loss and restoration. Explicit WebGL error checks passed. Tracked WebGL resources were no longer live after disposal. See `viewer.png`, `mobile.png`, `sway.png`, `mochi-webgl.png`, `mochi-fna.png` and the pixel scene pair.
+- The 512 × 512 Float run measured 180 animation frame intervals after 30 warm-up frames. One run yielded 144 FPS, 6.94 ms mean and 7.0 ms p95. These are requestAnimationFrame intervals including display pacing. Steady frames used one JS-to-C# frame export and eight C#-to-GL imports (one frame setup and seven draws). The viewer separately samples GC roughly twice per second. Linear memory capacity stayed at 5,177,344 bytes and GC.CollectionCount(0) stayed at 4 during sampling. This is a short single-machine observation. It does not measure live heap size, GPU time or long-run stability. See `metrics.json`.
+- A second publish from a separate source tree without bin or obj produced the same 28 files and identical 762,306-byte Wasm. The NetWasm build IDs in deployment.json and the entry module's matching fingerprint and manifest digest differed. Deploy complete outputs together.
