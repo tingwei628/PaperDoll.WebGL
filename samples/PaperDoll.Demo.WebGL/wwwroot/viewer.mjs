@@ -144,7 +144,7 @@ async function load(file) {
             }
             throw Error(pending.issues.at(-1));
         }
-        $('name').textContent = name;
+        $('name').textContent = name.trim() || file.name?.replace(/\.(inp|inx)$/i, '') || 'Untitled';
         $('format').textContent = 'INP1';
         $('metrics').textContent = 'Waiting for first frame';
         $('memory').textContent = '';

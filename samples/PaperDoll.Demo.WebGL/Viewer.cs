@@ -60,7 +60,7 @@ public static class Viewer
                 break;
             }
         }
-        return puppet.Meta.Name ?? "Untitled";
+        return puppet.Meta.Name ?? string.Empty;
     }
 
     [JSExport("parameter")]

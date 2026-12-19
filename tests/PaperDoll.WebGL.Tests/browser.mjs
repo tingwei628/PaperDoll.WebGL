@@ -22,7 +22,8 @@ try {
     const input = await readFile(checks + 'pixels.inx');
     const spring = await readFile(checks + 'spring.inp');
     const reversed = await readFile(checks + 'reversed.inp');
-    const result = await page.evaluate(async ([bytes, spring, reversed]) => {
+    const point = await readFile(checks + 'point.inp');
+    const result = await page.evaluate(async ([bytes, spring, reversed, point]) => {
         const { open } = await import('./browser/PaperDoll.Demo.WebGL.mjs');
         const { createWebGL } = await import('./webgl.mjs');
         const canvas = document.querySelector('canvas');
@@ -58,13 +59,24 @@ try {
         }
 
         function load(bytes) {
-            if (!app.load(new Uint8Array(bytes))) throw Error('Fixture load failed');
+            if (app.load(new Uint8Array(bytes)) === null) throw Error('Fixture load failed');
         }
         load(bytes);
         const pixels = capture();
+        // Exercise Composite and backdrop storage changes without reloading the model.
+        canvas.width = 719;
+        app.frame(0, 719, 512, 1, 0, 0);
+        gpu.check();
+        canvas.width = 512;
+        if (capture().raw !== pixels.raw) throw Error('Changed pixels after resizing framebuffers');
         // A dodge must still exclude pixels when it precedes the inclusion in the list.
         load(reversed);
         if (capture().raw !== pixels.raw) throw Error('Mask result depended on source order');
+
+        load(point);
+        const pointImage = capture();
+        const boundary = frame().subarray((256 * 512 + 255) * 4, (256 * 512 + 257) * 4);
+        if (boundary.join() !== '255,0,0,255,0,0,255,255') throw Error('preservePixels boundary ' + boundary);
 
         load(spring);
         frame();
@@ -118,15 +130,15 @@ try {
         app.dispose();
         gpu.check();
         await app.close();
-        return { pixels, mochi, deformed, metrics, live: live.filter(check => check()).length };
-    }, [[...input], [...spring], [...reversed]]);
+        return { pixels, mochi, point: pointImage, deformed, metrics, live: live.filter(check => check()).length };
+    }, [[...input], [...spring], [...reversed], [...point]]);
     assert.equal(result.live, 0, 'WebGL objects still live after dispose');
     assert.equal(result.metrics.draws, 7);
     assert.equal(result.metrics.imports, 8);
     console.log(result.metrics);
     await writeFile(checks + 'metrics.json', JSON.stringify(result.metrics, null, 2));
     await writeFile(checks + 'sway.png', Buffer.from(result.deformed, 'base64'));
-    for (const name of ['pixels', 'mochi']) {
+    for (const name of ['pixels', 'mochi', 'point']) {
         const actual = Buffer.from(result[name].raw, 'base64');
         await writeFile(checks + name + '-webgl.png', Buffer.from(result[name].png, 'base64'));
         const reference = process.argv.includes('--fna') ? await readFile(checks + name + '.rgba') : null;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { serve } from './serve.mjs';
 
@@ -54,7 +55,7 @@ async function exercise({ model, width, height, parameters, commands, motion, wa
         for (let y = height - 1; y >= 0; y--)
             binary += String.fromCharCode(...raw.subarray(y * width * 4, (y + 1) * width * 4));
         captures[label] = { raw: btoa(binary), png: canvas.toDataURL().split(',')[1],
-            masks, layers, draws: gpu.stats.draws };
+            masks, layers, draws: gpu.stats.draws, copiedPixels: gpu.stats.copiedPixels };
     }
 
     const stats = times => {
@@ -110,6 +111,7 @@ async function exercise({ model, width, height, parameters, commands, motion, wa
     app.dispose();
     gpu.check();
     if (gpu.stats.resources !== 0) throw Error('Live WebGL resources after dispose');
+    await app.close();
     return { captures, perf, issues: [...new Set(issues)], device, loadMs };
 }
 
@@ -128,7 +130,28 @@ function diff(a, b) {
         if (max > 32) outliers++;
     }
     assert.ok(visible > 10000, 'Empty capture');
-    return { visible, mae: sum / (4 * visible), outliers: outliers / visible };
+    return { visible, mae: sum / (4 * visible), outliers: outliers / visible, countOver32: outliers };
+}
+
+async function verifyViewer(page, model, path, prefix) {
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector('#name').textContent === 'Mochi');
+    await page.setInputFiles('#file', path);
+    await page.waitForFunction(name => document.querySelector('#name').textContent === name &&
+        document.querySelector('#metrics').textContent.includes('draws'), model);
+    assert.equal(await page.isDisabled('#play'), true);
+    assert.equal(await page.innerText('#animation'), 'No animations');
+    await page.screenshot({path: prefix + 'viewer.png'});
+    const yaw = page.getByRole('slider', {name: 'Head:: Yaw-Pitch X', exact: true});
+    await yaw.press('End');
+    assert.equal(await yaw.inputValue(), '1');
+    await page.click('#reset');
+    assert.equal(await yaw.inputValue(), '0');
+    await page.uncheck('#physics');
+    await page.check('#physics');
+    await page.setViewportSize({width: 896, height: 706});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await page.isHidden('#notice'));
 }
 
 try {
@@ -156,17 +179,32 @@ try {
         console.table(frames);
         results.push({ model, sha256: plan.sha256, fna: plan.fna, web, frames });
         for (const issue of web.issues) assert.match(issue, /^\[IgnoredKey\].*psdLayerPath/);
-        for (const frame of Object.values(frames)) {
+        assert.equal(Object.keys(frames).length, 9);
+        // One full-size shadow Composite plus the much smaller Multiply parts.
+        const area = plan.width * plan.height;
+        assert.ok(frames.rest.copiedPixels > area && frames.rest.copiedPixels < 2 * area,
+            'Unexpected backdrop copy area');
+        for (const [label, frame] of Object.entries(frames)) {
             assert.equal(frame.layers, 3);
-            assert.ok(frame.masks > 0);
+            assert.equal(frame.masks, model === 'Aka' ? 15 : 17);
+            assert.ok(frame.mae < 1.5 && frame.outliers < .005, model + ' FNA mismatch at ' + label);
         }
         assert.ok(images.play.equals(images.paused), 'Paused image moved');
         for (const [a, b] of [['still', 'swing'], ['rest', 'turn'], ['eyes', 'wink'], ['still', 'play'], ['play', 'loop']])
             assert.ok(diff(images[a], images[b]).outliers > .001, model + ' no visible change ' + a + '/' + b);
+        await verifyViewer(page, model, original, prefix);
         assert.deepEqual(errors, []);
         await page.close();
     }
     await writeFile(output + 'report.json', JSON.stringify({chrome: browser.version(), results}, null, 2));
+    await copyFile(new URL('./comparison.html', import.meta.url), output + 'comparison.html');
+    const preview = await browser.newPage({viewport: {width: 1344, height: 640}});
+    await preview.goto(pathToFileURL(resolve(output + 'comparison.html')).href);
+    for (const pose of ['rest', 'wink']) {
+        await preview.selectOption('select', pose);
+        await preview.evaluate(() => Promise.all([...document.images].map(image => image.decode())));
+        await preview.screenshot({path: output + pose + '-comparison.png', fullPage: true});
+    }
 } finally {
     await browser.close();
     server.close();

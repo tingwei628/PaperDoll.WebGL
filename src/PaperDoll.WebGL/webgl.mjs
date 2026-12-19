@@ -21,6 +21,8 @@ uniform sampler2D backdrop;
 uniform int blendMode;
 uniform float threshold;
 uniform bool shape;
+uniform bool point;
+uniform bool layer;
 
 // Values match PaperDoll.BlendMode and PaperDoll.fx. Work on straight colors for f(s,d).
 float hardLight(float s, float d) {
@@ -46,6 +48,14 @@ float blend(float s, float d) {
 }
 void main() {
     vec4 t = texture(albedo, vUv);
+    // A nearest sampler may round to the adjacent texel at extreme magnification.
+    // Fetch the exact integer texel there and retain hardware mip selection for minification.
+    if (point && !layer) {
+        vec2 texel = vUv * vec2(textureSize(albedo, 0));
+        vec2 dx = dFdx(texel), dy = dFdy(texel);
+        if (max(dot(dx, dx), dot(dy, dy)) <= 1.)
+            t = texelFetch(albedo, ivec2(floor(texel)), 0);
+    }
     if (any(lessThan(vUv, vec2(0))) || any(greaterThan(vUv, vec2(1)))) t = vec4(0);
     if (threshold >= 0.) {
         if (!shape && t.a <= threshold) discard;
@@ -66,11 +76,13 @@ void main() {
 export function createWebGL(canvas) {
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, stencil: true, antialias: false });
     if (!gl || !gl.getContextAttributes().stencil) throw Error('WebGL 2 with stencil is required.');
-    const stats = { draws: 0, imports: 0, bytes: 0, resources: 0 };
-    const meshes = [], textures = [], cleanup = [];
+    const stats = { draws: 0, imports: 0, bytes: 0, resources: 0, copiedPixels: 0 };
+    const meshes = [], textures = [], regions = [], cleanup = [];
+    const maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     const layers = [];
     const quad = new Float32Array([-1,-1, 1,-1, 1,1, -1,1]);
     let program, u, depth, copy, white;
+    let scaleX, scaleY, originX, originY;
 
     function check() {
         const error = gl.getError();
@@ -129,13 +141,29 @@ export function createWebGL(canvas) {
         return texture;
     }
 
-    function texture(slot, pixels, width, height) {
-        textures[slot] = image(width, height, pixels);
+    function texture(slot, pixels, width, height, point) {
+        // The sampling policy is shared by every slot of this puppet.
+        gl.uniform1i(u.point, point);
+        // Match TextureAtlas.Padding and align the first four 2x2 mip reductions with desktop.
+        // WebGL zero-initializes the unused border. Keep legal edge-sized images loadable.
+        const pad = 16;
+        const size = n => Math.ceil(n / pad) * pad + 2 * pad;
+        const w = size(width), h = size(height);
+        if (w <= maxTextureSize && h <= maxTextureSize) {
+            textures[slot] = image(w, h, null);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, pad, pad, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            regions[slot] = { sx: width / w, sy: height / h, tx: pad / w, ty: pad / h };
+        } else {
+            textures[slot] = image(width, height, pixels);
+        }
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, point ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+        if (point) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         stats.bytes = pixels.buffer.byteLength;
         check();
     }
 
-    function mesh(id, uv, indices) {
+    function mesh(id, slot, uv, indices) {
         const vao = own(gl.createVertexArray(), gl.deleteVertexArray);
         gl.bindVertexArray(vao);
         const positions = own(gl.createBuffer(), gl.deleteBuffer);
@@ -143,6 +171,16 @@ export function createWebGL(canvas) {
         gl.enableVertexAttribArray(0);
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
         if (uv.length) {
+            const region = regions[slot];
+            if (region) {
+                // Never modify a borrowed view into Core's mesh. Remap once, before the static upload.
+                const mapped = new Float32Array(uv.length);
+                for (let i = 0; i < uv.length; i += 2) {
+                    mapped[i] = uv[i] * region.sx + region.tx;
+                    mapped[i + 1] = uv[i + 1] * region.sy + region.ty;
+                }
+                uv = mapped;
+            }
             gl.bindBuffer(gl.ARRAY_BUFFER, own(gl.createBuffer(), gl.deleteBuffer));
             gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
             gl.enableVertexAttribArray(1);
@@ -155,7 +193,13 @@ export function createWebGL(canvas) {
 
     function frame(width, height, sx, sy, tx, ty) {
         stats.draws = 0;
+        stats.copiedPixels = 0;
         stats.imports = 1;
+        // Map the same clip-space camera to bottom-left framebuffer coordinates for backdrop copies.
+        scaleX = sx * width * .5;
+        scaleY = sy * height * .5;
+        originX = (tx + 1) * width * .5;
+        originY = (ty + 1) * height * .5;
         depth = 0;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, width, height);
@@ -175,15 +219,16 @@ export function createWebGL(canvas) {
         stats.draws++;
     }
 
-    function draw(id, slot, xy, mode, r, g, b, a, sr, sg, sb) {
+    function draw(id, slot, xy, mode, r, g, b, a, sr, sg, sb, masked) {
+        if (masked) gl.enable(gl.STENCIL_TEST);
+        else gl.disable(gl.STENCIL_TEST);
         gl.uniform1f(u.threshold, -1);
         gl.uniform1i(u.layer, id < 0);
-        blend(mode);
+        blend(mode, id < 0 ? null : xy);
         gl.uniform4f(u.tint, r, g, b, a);
         gl.uniform3f(u.screenTint, sr, sg, sb);
         if (id < 0) triangles(-1, layers[depth].color, quad);
         else triangles(id, textures[slot], xy);
-        gl.disable(gl.STENCIL_TEST);
     }
 
     // Clear both bits for inclusion masks, or start inside for dodge-only masks.
@@ -218,7 +263,7 @@ export function createWebGL(canvas) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, depth ? layers[depth - 1].fbo : null);
             return;
         }
-        if (!meshes[-1]) mesh(-1, new Float32Array([0,0, 1,0, 1,1, 0,1]), new Uint16Array([0,1,2, 0,2,3]));
+        if (!meshes[-1]) mesh(-1, -1, new Float32Array([0,0, 1,0, 1,1, 0,1]), new Uint16Array([0,1,2, 0,2,3]));
         const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
         const target = layers[depth++] ??= {
             fbo: own(gl.createFramebuffer(), gl.deleteFramebuffer),
@@ -227,8 +272,10 @@ export function createWebGL(canvas) {
         };
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
         if (target.w !== w || target.h !== h) {
-            gl.bindTexture(gl.TEXTURE_2D, target.color);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            if (target.w !== undefined) {
+                gl.bindTexture(gl.TEXTURE_2D, target.color);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            }
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.color, 0);
             gl.bindRenderbuffer(gl.RENDERBUFFER, target.stencil);
             gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, w, h);
@@ -241,7 +288,7 @@ export function createWebGL(canvas) {
         gl.clear(gl.COLOR_BUFFER_BIT);
     }
 
-    function blend(mode) {
+    function blend(mode, xy) {
         gl.enable(gl.BLEND);
         gl.blendEquation(gl.FUNC_ADD);
         gl.uniform1i(u.blendMode, 0);
@@ -262,9 +309,33 @@ export function createWebGL(canvas) {
         gl.uniform1i(u.blendMode, mode);
         gl.activeTexture(gl.TEXTURE1);
         const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
-        copy ??= image(w, h, null);
-        gl.bindTexture(gl.TEXTURE_2D, copy);
-        gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, w, h, 0);
+        copy ??= { texture: image(w, h, null), w, h };
+        gl.bindTexture(gl.TEXTURE_2D, copy.texture);
+        if (copy.w !== w || copy.h !== h) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            copy.w = w;
+            copy.h = h;
+        }
+        // texelFetch reads only the destination pixel under the fragment. Parts therefore need
+        // just their clipped draw rectangle, with a one-pixel guard for rasterization rounding.
+        // A Composite is a full-screen quad.
+        let x = 0, y = 0, right = w, top = h;
+        if (xy) {
+            let x0 = w, y0 = h, x1 = 0, y1 = 0;
+            for (let i = 0; i < xy.length; i += 2) {
+                const px = xy[i] * scaleX + originX, py = xy[i + 1] * scaleY + originY;
+                x0 = Math.min(x0, px);
+                y0 = Math.min(y0, py);
+                x1 = Math.max(x1, px);
+                y1 = Math.max(y1, py);
+            }
+            x = Math.max(0, Math.floor(x0) - 1);
+            y = Math.max(0, Math.floor(y0) - 1);
+            right = Math.min(w, Math.ceil(x1) + 1);
+            top = Math.min(h, Math.ceil(y1) + 1);
+        }
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, y, x, y, right - x, top - y);
+        stats.copiedPixels += (right - x) * (top - y);
         gl.activeTexture(gl.TEXTURE0);
     }
 
@@ -276,7 +347,7 @@ export function createWebGL(canvas) {
         gl.bindVertexArray(null);
         gl.useProgram(null);
         while (cleanup.length) cleanup.pop()();
-        meshes.length = textures.length = stats.resources = 0;
+        meshes.length = textures.length = regions.length = stats.resources = 0;
         delete meshes[-1];
         layers.length = 0;
         program = u = copy = white = null;

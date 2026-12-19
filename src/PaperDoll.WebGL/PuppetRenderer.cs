@@ -22,7 +22,7 @@ public sealed class PuppetRenderer : IDisposable
                 if (texture.IsEmpty)
                     continue;
                 var image = texture.Decode();
-                Gl.Texture(texture.Index, image.Rgba, image.Width, image.Height);
+                Gl.Texture(texture.Index, image.Rgba, image.Width, image.Height, puppet.Meta.PreservePixels);
             }
         }
         catch
@@ -45,15 +45,19 @@ public sealed class PuppetRenderer : IDisposable
         if (width <= 0 || height <= 0 || !float.IsFinite(scale) || scale <= 0)
             throw new ArgumentOutOfRangeException(nameof(scale), "Invalid viewport or zoom.");
 
+        // Match FNA's PixelShift on puppet geometry, including masks. Layer blits stay pixel-aligned.
+        offset -= new Vector2(.25f);
         Gl.Frame(width, height, 2 * scale / width, -2 * scale / height,
             2 * offset.X / width - 1, 1 - 2 * offset.Y / height);
 
         var items = instance.DrawList;
+        IReadOnlyList<DrawMask>? stencil = null;
         for (int i = 0; i < items.Count; ++i)
         {
             var item = items[i];
             if (item.Kind == DrawItemKind.BeginComposite)
             {
+                stencil = null;
                 Gl.Layer(true);
                 continue;
             }
@@ -61,6 +65,7 @@ public sealed class PuppetRenderer : IDisposable
             int mesh = -1;
             if (item.Kind == DrawItemKind.EndComposite)
             {
+                stencil = null;
                 Gl.Layer(false);
                 if (item.BlendMode == BlendMode.DestinationIn)
                     throw new NotSupportedException("DestinationIn on a Composite requires bounded layers.");
@@ -70,17 +75,30 @@ public sealed class PuppetRenderer : IDisposable
                 if (item.Texture is not int slot || _puppet.Textures[slot].IsEmpty ||
                     item.Opacity <= 0 || item.Indices.IsEmpty)
                     continue;
-                mesh = Mesh(item.Part!, item.Uvs, item.Indices);
+                mesh = Mesh(item.Part!, slot, item.Uvs, item.Indices);
             }
 
-            if (item.Masks.Count != 0)
+            bool masked = item.Masks.Count != 0;
+            if (masked && !SameMasks(stencil, item.Masks))
+            {
                 ApplyMasks(item.Masks);
+                stencil = item.Masks;
+            }
 
             var tint = item.Tint * item.Opacity;
             var screen = item.ScreenTint;
             Gl.Draw(mesh, item.Texture ?? -1, Floats(item.Positions), (int)item.BlendMode,
-                tint.X, tint.Y, tint.Z, item.Opacity, screen.X, screen.Y, screen.Z);
+                tint.X, tint.Y, tint.Z, item.Opacity, screen.X, screen.Y, screen.Z, masked);
         }
+    }
+
+    // A source is immutable until the next instance update. Only mask passes write stencil.
+    private static bool SameMasks(IReadOnlyList<DrawMask>? previous, IReadOnlyList<DrawMask> current)
+    {
+        if (previous is null || previous.Count != current.Count) return false;
+        for (int i = 0; i < current.Count; i++)
+            if (previous[i] != current[i]) return false;
+        return true;
     }
 
     private void ApplyMasks(IReadOnlyList<DrawMask> masks)
@@ -98,7 +116,7 @@ public sealed class PuppetRenderer : IDisposable
             if (source.Indices.IsEmpty || (!source.IsShape &&
                 (source.Texture is not int slot || _puppet.Textures[slot].IsEmpty)))
                 continue;
-            int mesh = Mesh(source.Node, source.Uvs, source.Indices);
+            int mesh = Mesh(source.Node, source.Texture ?? -1, source.Uvs, source.Indices);
             Gl.Mask(mesh, source.Texture ?? -1, Floats(source.Positions), source.Threshold,
                 mask.Mode == MaskingMode.Mask ? 1 : 2);
         }
@@ -106,7 +124,7 @@ public sealed class PuppetRenderer : IDisposable
     }
 
     // A mask and a visible Part can share topology, but positions belong to the current instance.
-    private int Mesh(Drawable node, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<ushort> indices)
+    private int Mesh(Drawable node, int slot, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<ushort> indices)
     {
         if (_meshes.TryGetValue(node, out int id))
             return id;
@@ -119,7 +137,7 @@ public sealed class PuppetRenderer : IDisposable
                 throw new PuppetFormatException($"Invalid vertex index on {node.Name}.");
 
         id = _meshes.Count;
-        Gl.Mesh(id, Floats(uvs), indices);
+        Gl.Mesh(id, slot, Floats(uvs), indices);
         _meshes.Add(node, id);
         return id;
     }
@@ -144,10 +162,10 @@ internal static class Gl
     internal static extern void Initialize();
 
     [JSImport("texture", Module)]
-    internal static extern void Texture(int slot, ReadOnlySpan<byte> pixels, int width, int height);
+    internal static extern void Texture(int slot, ReadOnlySpan<byte> pixels, int width, int height, bool point);
 
     [JSImport("mesh", Module)]
-    internal static extern void Mesh(int id, ReadOnlySpan<float> uv, ReadOnlySpan<ushort> indices);
+    internal static extern void Mesh(int id, int slot, ReadOnlySpan<float> uv, ReadOnlySpan<ushort> indices);
 
     [JSImport("frame", Module)]
     internal static extern void Frame(int width, int height, float sx, float sy, float tx, float ty);
@@ -166,7 +184,7 @@ internal static class Gl
 
     [JSImport("draw", Module)]
     internal static extern void Draw(int mesh, int texture, ReadOnlySpan<float> xy, int blend,
-        float r, float g, float b, float a, float sr, float sg, float sb);
+        float r, float g, float b, float a, float sr, float sg, float sb, bool masked);
 
     [JSImport("dispose", Module)]
     internal static extern void Dispose();

@@ -56,6 +56,11 @@ var pixels = Puppet.Load(bytes);
 if (pixels.Issues.Count != 0)
     throw new Exception(string.Join("\n", pixels.Issues));
 
+var point = TestData.Puppet(Quad(2, 0, 0, 0, 100, 100))
+    .Replace("\"version\":", "\"preservePixels\": true, \"version\":");
+File.WriteAllBytes(Path.Combine(output, "point.inp"),
+    TestData.Inp(point, [(0, TestData.Png(2, 1, [255, 0, 0, 255, 0, 0, 255, 255]))]));
+
 // A spring drives a two-axis parameter. Panning moves its anchor in scene space.
 var spring = TestData.Puppet(Quad(2, 0, 0, 0, 100, 100) + """
     ,{"uuid":3,"type":"SimplePhysics","name":"Bob","param":100,"model_type":"spring_pendulum",
@@ -76,6 +81,7 @@ if (args.Contains("--fna"))
     ((IGraphicsDeviceManager)manager).CreateDevice();
     Render(game.GraphicsDevice, pixels, "pixels");
     Render(game.GraphicsDevice, mochi, "mochi");
+    Render(game.GraphicsDevice, Puppet.Load(Path.Combine(output, "point.inp")), "point");
     if (args.Contains("--official"))
         OfficialModels.Run(game.GraphicsDevice);
 }
