@@ -17,10 +17,50 @@ out vec4 color;
 uniform sampler2D albedo;
 uniform vec4 tint;
 uniform vec3 screenTint;
+uniform sampler2D backdrop;
+uniform int blendMode;
+uniform float threshold;
+uniform bool shape;
+
+// Values match PaperDoll.BlendMode and PaperDoll.fx. Work on straight colors for f(s,d).
+float hardLight(float s, float d) {
+    return s <= .5 ? 2.*s*d : 1. - 2.*(1.-s)*(1.-d);
+}
+float blend(float s, float d) {
+    switch (blendMode) {
+        case 1: return s*d;
+        case 2: return s + d - s*d;
+        case 3: return hardLight(d, s);
+        case 4: return min(s, d);
+        case 5: return max(s, d);
+        case 6: return d <= 0. ? 0. : s >= 1. ? 1. : min(1., d/(1.-s));
+        case 9: return d >= 1. ? 1. : s <= 0. ? 0. : 1.-min(1., (1.-d)/s);
+        case 10: return hardLight(s, d);
+        case 11: {
+            float curve = d <= .25 ? ((16.*d-12.)*d+4.)*d : sqrt(d);
+            return s <= .5 ? d-(1.-2.*s)*d*(1.-d) : d+(2.*s-1.)*(curve-d);
+        }
+        case 12: return abs(d-s);
+        default: return s+d-2.*s*d;
+    }
+}
 void main() {
     vec4 t = texture(albedo, vUv);
     if (any(lessThan(vUv, vec2(0))) || any(greaterThan(vUv, vec2(1)))) t = vec4(0);
+    if (threshold >= 0.) {
+        if (!shape && t.a <= threshold) discard;
+        color = vec4(1);
+        return;
+    }
     color = vec4(1. - (1. - t.rgb) * (1. - screenTint * t.a), t.a) * tint;
+    if (blendMode != 0) {
+        vec4 bg = texelFetch(backdrop, ivec2(gl_FragCoord.xy), 0);
+        vec3 s = clamp(color.rgb / max(color.a, 1e-6), 0., 1.);
+        vec3 d = clamp(bg.rgb / max(bg.a, 1e-6), 0., 1.);
+        vec3 f = vec3(blend(s.r,d.r), blend(s.g,d.g), blend(s.b,d.b));
+        color = vec4(f*color.a*bg.a + color.rgb*(1.-bg.a) + bg.rgb*(1.-color.a),
+                     color.a + bg.a*(1.-color.a));
+    }
 }`;
 
 export function createWebGL(canvas) {
@@ -28,7 +68,9 @@ export function createWebGL(canvas) {
     if (!gl || !gl.getContextAttributes().stencil) throw Error('WebGL 2 with stencil is required.');
     const stats = { draws: 0, imports: 0, bytes: 0, resources: 0 };
     const meshes = [], textures = [], cleanup = [];
-    let program, u;
+    const layers = [];
+    const quad = new Float32Array([-1,-1, 1,-1, 1,1, -1,1]);
+    let program, u, depth, copy, white;
 
     function check() {
         const error = gl.getError();
@@ -61,6 +103,11 @@ export function createWebGL(canvas) {
                 const { name } = gl.getActiveUniform(program, i);
                 u[name] = gl.getUniformLocation(program, name);
             }
+            gl.uniform1i(u.backdrop, 1);
+            white = image(1, 1, new Uint8Array([255, 255, 255, 255]));
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, white);
+            gl.activeTexture(gl.TEXTURE0);
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
             gl.disable(gl.DITHER);
@@ -109,6 +156,8 @@ export function createWebGL(canvas) {
     function frame(width, height, sx, sy, tx, ty) {
         stats.draws = 0;
         stats.imports = 1;
+        depth = 0;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, width, height);
         gl.uniform4f(u.camera, sx, sy, tx, ty);
         gl.clearColor(0, 0, 0, 0);
@@ -120,30 +169,120 @@ export function createWebGL(canvas) {
         gl.bindVertexArray(m.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, m.positions);
         gl.bufferData(gl.ARRAY_BUFFER, xy, gl.STREAM_DRAW);
-        stats.bytes = xy.buffer.byteLength;
+        if (id >= 0) stats.bytes = xy.buffer.byteLength;
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
         stats.draws++;
     }
 
     function draw(id, slot, xy, mode, r, g, b, a, sr, sg, sb) {
-        if (mode !== 0) throw Error('Unsupported blend mode ' + mode);
+        gl.uniform1f(u.threshold, -1);
+        gl.uniform1i(u.layer, id < 0);
+        blend(mode);
         gl.uniform4f(u.tint, r, g, b, a);
         gl.uniform3f(u.screenTint, sr, sg, sb);
-        triangles(id, textures[slot], xy);
+        if (id < 0) triangles(-1, layers[depth].color, quad);
+        else triangles(id, textures[slot], xy);
+        gl.disable(gl.STENCIL_TEST);
+    }
+
+    // Clear both bits for inclusion masks, or start inside for dodge-only masks.
+    function beginMask(include) {
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilMask(3);
+        gl.clearStencil(include ? 0 : 1);
+        gl.clear(gl.STENCIL_BUFFER_BIT);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        gl.colorMask(false, false, false, false);
+        gl.uniform1i(u.layer, 0);
+    }
+
+    function mask(id, slot, xy, threshold, bit) {
+        gl.stencilMask(bit);
+        gl.stencilFunc(gl.ALWAYS, bit, bit);
+        gl.uniform1f(u.threshold, threshold);
+        gl.uniform1i(u.shape, slot < 0);
+        triangles(id, slot < 0 ? white : textures[slot], xy);
+    }
+
+    function endMask() {
+        gl.colorMask(true, true, true, true);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        gl.stencilFunc(gl.EQUAL, 1, 3);
+    }
+
+    // Reuse one full-resolution RGBA8 + stencil framebuffer per active nesting depth.
+    function layer(begin) {
+        if (!begin) {
+            --depth;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, depth ? layers[depth - 1].fbo : null);
+            return;
+        }
+        if (!meshes[-1]) mesh(-1, new Float32Array([0,0, 1,0, 1,1, 0,1]), new Uint16Array([0,1,2, 0,2,3]));
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const target = layers[depth++] ??= {
+            fbo: own(gl.createFramebuffer(), gl.deleteFramebuffer),
+            stencil: own(gl.createRenderbuffer(), gl.deleteRenderbuffer),
+            color: image(w, h, null)
+        };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+        if (target.w !== w || target.h !== h) {
+            gl.bindTexture(gl.TEXTURE_2D, target.color);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.color, 0);
+            gl.bindRenderbuffer(gl.RENDERBUFFER, target.stencil);
+            gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, w, h);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, target.stencil);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+                throw Error('Incomplete Composite framebuffer.');
+            target.w = w;
+            target.h = h;
+        }
+        gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+
+    function blend(mode) {
+        gl.enable(gl.BLEND);
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.uniform1i(u.blendMode, 0);
+        switch (mode) {
+            case 0: return gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            case 7: return gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            case 8: return gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            case 14:
+                gl.blendEquationSeparate(gl.FUNC_REVERSE_SUBTRACT, gl.FUNC_ADD);
+                return gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE);
+            case 15: return gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+            case 16: return gl.blendFunc(gl.ZERO, gl.SRC_ALPHA);
+            case 17: return gl.blendFunc(gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            case 18: return gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+        }
+        if (mode < 1 || mode > 13) throw Error('Unknown blend mode ' + mode);
+        gl.disable(gl.BLEND);
+        gl.uniform1i(u.blendMode, mode);
+        gl.activeTexture(gl.TEXTURE1);
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        copy ??= image(w, h, null);
+        gl.bindTexture(gl.TEXTURE_2D, copy);
+        gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, w, h, 0);
+        gl.activeTexture(gl.TEXTURE0);
     }
 
     function dispose() {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.disable(gl.STENCIL_TEST);
+        gl.colorMask(true, true, true, true);
+        gl.activeTexture(gl.TEXTURE0);
         gl.bindVertexArray(null);
         gl.useProgram(null);
         while (cleanup.length) cleanup.pop()();
         meshes.length = textures.length = stats.resources = 0;
-        program = null;
+        delete meshes[-1];
+        layers.length = 0;
+        program = u = copy = white = null;
     }
 
-    function unsupported() { throw Error('Masks and layers are unavailable'); }
-    const imports = { initialize, frame, texture, mesh, draw, dispose,
-        layer: unsupported, beginMask: unsupported, mask: unsupported, endMask: unsupported };
+    const imports = { initialize, frame, texture, mesh, draw, dispose, layer, beginMask, mask, endMask };
     for (const [name, call] of Object.entries(imports)) {
         imports[name] = (...args) => { stats.imports++; return call(...args); };
     }
