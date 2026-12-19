@@ -26,3 +26,12 @@ The system had SDK 11 only. A repository-local .NET SDK 10.0.405 under .librarie
 
 DesktopGL RenderTests.FilterLeavesItemsOut read transparent black where it expected opaque red. The combined run reported the same pixel failure. The skipped tests depend on external samples or snapshots absent here. Keep these failures visible when comparing subsequent runs.
 
+
+## NetWasm compatibility
+
+Use the [NetWasm SDK quickstart](https://github.com/zion-sati/NetWasm/blob/6bb456bed8b27139718147b1a163290faddedbbb/docs/sdk-quickstart.md) and [interop contract](https://github.com/zion-sati/NetWasm/blob/6bb456bed8b27139718147b1a163290faddedbbb/docs/javascript-interop.md) for version 0.17.1. The SDK's Sdk.targets selects raw Wasm for JsModule. Hosting's browser-raw-export-session.mjs binds the declared host modules. managed-interop-memory-codec.mjs constructs checked, aligned typed views into linear memory for synchronous imports. Consume those views before returning, without re-entering Wasm. JSExport numeric array arguments are copied.
+
+At the compatibility checkpoint, an HTTP-served Release JsModule in headless Chrome called C# with the original Mochi fixture. Memory, MemoryStream and File.ReadAllBytes through a NetWasm-mounted Blob all loaded the same node count. PuppetInstance.Update produced seven draw items and seven textures. StbImageSharp decoded the first PNG and a synchronous span import uploaded its pixels into a WebGL 2 texture with no GL error. GC.CollectionCount(0) reported 3 after the three loads. This exercised binary parsing, JsonDocument, collections, spans, System.Numerics and the actual NetWasm AOT reachability pass with a plain net10.0 Core project reference. No Core or trimming workarounds were required. The final viewer uses memory directly to avoid the extra copies and mount.
+
+`mochi.inp` is an original BSD-2-Clause INP1 test fixture for this fork. Seven premultiplied PNG cutouts make up a jellyfish, bubbles and stars. Sway and Pulse bind vertex offsets, Look and Lift translate parts, and Float and Peek are keyed animation lanes. It uses no third-party model or artwork.
+

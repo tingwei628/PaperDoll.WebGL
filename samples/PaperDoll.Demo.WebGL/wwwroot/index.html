@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PaperDoll WebGL probe</title>
+<canvas></canvas>
+<output>Opening NetWasm…</output>
+<script type="module">
+import { open, mount } from "./browser/PaperDoll.Demo.WebGL.mjs";
+const gl = document.querySelector("canvas").getContext("webgl2");
+const output = document.querySelector("output");
+function upload(pixels, width, height) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.deleteTexture(texture);
+    if (gl.getError()) throw Error("Texture upload failed");
+}
+try {
+    const bytes = new Uint8Array(await (await fetch("mochi.inp")).arrayBuffer());
+    await mount("/mochi.inp", new Blob([bytes]));
+    const app = await open({ modules: { viewer: { upload } } });
+    output.value = app.load(bytes);
+    await app.close();
+} catch (error) {
+    output.value = error.message;
+    console.error(error);
+}
+</script>
