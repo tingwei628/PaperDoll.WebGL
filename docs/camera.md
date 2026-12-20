@@ -18,7 +18,7 @@ The last command is a development static server. Any static server that supports
 ## Use
 
 1. Click Start camera. Grant Chrome permission for the selected camera. Default request is a user-facing 640 × 480 stream at 30 fps, subject to the device. Cancel also handles a late permission grant.
-2. Look straight ahead with eyes open, mouth closed and a relaxed expression. The first 15 valid samples establish the center. Calibrate repeats this whenever a face is visible. A mirrored preview is optional and initially hidden.
+2. A mirrored preview appears beside the puppet as soon as the camera starts. Use Show mirrored preview to hide it without interrupting tracking. This choice lasts for the page session. Look straight ahead with eyes open, mouth closed and a relaxed expression. The first 15 valid samples establish the center. Calibrate repeats this whenever a face is visible.
 3. Move your head, wink, look around, raise your brows or smile. Camera FPS is measured on completed inference callbacks. The footer reports render timing separately. Moving out of frame causes a short hold and a smooth return to neutral. Reenter to resume.
 4. Stop camera releases the stream, terminates the worker, restores the saved host controls and restarts the selected animation if it was playing. A paused animation stays stopped. Hiding the page, losing WebGL, switching puppets or leaving the page also ends capture. The page never starts the camera automatically.
 
@@ -28,7 +28,11 @@ The worker accepts one transferable bitmap at a time, closes it after inference,
 
 Supported scalar names are HeadAngleX/Y/Z, EyeOpenLeft/Right, EyeLookX/Y, MouthOpen, MouthSmile and BrowLeft/Right. Sign and scaling assume screen-relative slider conventions and a mirrored preview. Angles are normalized model inputs. This is single-face tracking. Gaze uses expression scores rather than a calibrated screen point. There is no hand, body or identity tracking. Nonstandard rigs need their own mapping. During tracking, animation transport and sliders are locked to avoid collisions with Forced animation lanes. The demo drives Breath procedurally when available and leaves physics-driven parameters such as Sway to Core.
 
+Each lid uses its own calibrated open score. A three-sample median and separate thresholds for closing and reopening suppress isolated spikes and chatter. Clear bilateral blinks bypass the median so a short blink can still register at 15 fps. A deliberate wink needs two samples. Gaze has a small central dead zone and holds its last target during a blink. Calibration and timeout clear the eye history.
+
 ## Verification
+
+The C# checks replay synthetic eye scores at 15, 30 and 60 samples per second. They cover open-eye noise, a single bad sample, gaze stability during a blink, a short blink, sustained winks, partial closure, recalibration and recovery. The browser checks verify automatic mirrored preview, hiding and showing it, narrow screen visibility, camera restart and cleanup.
 
 Run the existing browser checks as described in webgl-poc.md. For the additional C# test, prepare private test inputs outside version control at artifacts/camera/neutral.png and laugh.png. Use a neutral front-facing adult portrait and an open-mouth smile with clockwise head tilt, same framing. Run the local server above with Oriha.inp available. Then run `dotnet run --project tests/CameraSmoke -c Release` in another terminal from the repository root.
 

@@ -89,6 +89,9 @@ footer b { color: #6038c9 }
     header .divider, .subtitle, footer span:not(#metrics) { display: none }
     main { display: block }
     #stage { height: 52dvh; min-height: 330px }
+    main:has(#preview:not([hidden])) #stage { height: 41dvh; min-height: 235px }
+    #tracking { padding: 12px 16px }
+    #preview:not([hidden]) { display: block; width: auto; max-width: 100%; max-height: 25dvh; margin-inline: auto }
     .model { top: 10px; left: 12px; padding: 6px 10px }
     .zoom { bottom: 10px; left: 12px }
     footer { padding: 10px; font-size: 11px; gap: 4px }

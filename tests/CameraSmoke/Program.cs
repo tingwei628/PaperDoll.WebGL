@@ -39,17 +39,92 @@ static byte[] Frame(string? path)
 }
 
 var puppet = Puppet.Load("artifacts/webgl/Oriha.inp");
+foreach (int fps in new[] { 15, 30, 60 }) CheckEyes(fps);
+
+void CheckEyes(int fps)
+{
+    var model = puppet.CreateInstance();
+    var control = new FaceControl(model);
+    float Value(string name) => model.GetParameterValue(puppet.FindParameter(name)!).X;
+    float[] sample = new float[34];
+    sample[0] = sample[5] = sample[10] = sample[15] = 1;
+    void Send(float left, float right, float gaze = 0, int count = 1)
+    {
+        sample[16] = left;
+        sample[17] = right;
+        sample[26] = sample[27] = Math.Max(0, gaze);
+        sample[28] = sample[29] = Math.Max(0, -gaze);
+        sample[30] = sample[31] = Math.Abs(gaze);
+        for (int i = 0; i < count; i++)
+        {
+            control.Observe(sample);
+            for (int j = 0; j < 60 / fps; j++) control.Update(1f / 60);
+        }
+    }
+    Send(.05f, .09f, count: 15);
+    float minOpen = 1, maxDrift = 0;
+    for (int i = 0; i < 45; i++)
+    {
+        // Small variations around two distinct open-eye baselines and one bad score.
+        Send(i == 19 ? .71f : i % 2 == 0 ? .15f : .03f, i % 2 == 0 ? .07f : .20f,
+            i % 2 == 0 ? .067f : -.067f);
+        minOpen = Math.Min(minOpen, Math.Min(Value("EyeOpenLeft"), Value("EyeOpenRight")));
+        maxDrift = Math.Max(maxDrift, Math.Max(Math.Abs(Value("EyeLookX")), Math.Abs(Value("EyeLookY"))));
+    }
+    Console.WriteLine($"Eyes at {fps} Hz. Min openness {minOpen:F3}, max gaze drift {maxDrift:F3}");
+    Check(minOpen > .995f && maxDrift < .005f, "Open eye jitter or gaze drift");
+    Send(.05f, .09f, .4f, fps);
+    float x = Value("EyeLookX"), y = Value("EyeLookY");
+    Check(x > .5f && y > .5f, "Intentional gaze movement suppressed");
+    Send(.05f, .09f, -.9f);
+    Check(Math.Abs(Value("EyeLookX") - x) < .01f && Math.Abs(Value("EyeLookY") - y) < .01f,
+        "Single bad gaze sample moved the pupils");
+    Send(.05f, .09f, .4f, 2);
+    Send(.86f, .89f, -.9f, Math.Max(1, fps / 15));
+    Check(Value("EyeOpenLeft") < .1f && Value("EyeOpenRight") < .1f, "Missed short bilateral blink");
+    Check(Math.Abs(Value("EyeLookX") - x) < .01f && Math.Abs(Value("EyeLookY") - y) < .01f,
+        "Blink moved the pupils");
+    Send(.05f, .09f, count: fps / 2);
+    Check(Value("EyeOpenLeft") > .99f && Value("EyeOpenRight") > .99f, "Lids did not reopen");
+    Send(.05f, .86f, count: fps / 3);
+    Check(Value("EyeOpenLeft") > .99f && Value("EyeOpenRight") < .01f, "Right wink");
+    Send(.05f, .09f, count: fps / 3);
+    Send(.40f, .40f, count: fps / 3);
+    Check(Value("EyeOpenLeft") is > .2f and < .8f && Value("EyeOpenRight") is > .2f and < .8f,
+        "Sustained partial closure should remain expressive");
+    control.Calibrate();
+    Send(.09f, .09f, count: 15 + fps / 3);
+    Check(Value("EyeOpenLeft") > .99f && Value("EyeOpenRight") > .99f, "Stale blink after calibration");
+    Send(.85f, .09f, count: fps / 3);
+    control.Observe([]);
+    for (int i = 0; i < 90; i++) control.Update(1f / 60);
+    Send(.09f, .09f);
+    Check(Value("EyeOpenLeft") > .99f, "Old wink replayed on face recovery");
+    control.End();
+}
+
 var instance = puppet.CreateInstance();
 var face = new FaceControl(instance);
 float Read(string name) => instance.GetParameterValue(puppet.FindParameter(name)!).X;
 Check(face.Supported, "No face parameters");
 float[] signal = new float[34];
 signal[0] = signal[5] = signal[10] = signal[15] = 1;
+void HoldPose(int frames)
+{
+    for (int i = 0; i < frames; i++)
+    {
+        Check(face.Observe(signal) == 100, "Calibration did not complete");
+        face.Update(1f / 60);
+        face.Update(1f / 60);
+    }
+}
 for (int i = 0; i < 15; i++) face.Observe(signal);
-signal[16] = signal[18] = signal[26] = .8f;
+signal[26] = .8f;
+HoldPose(10);
+signal[16] = signal[18] = .8f;
+signal[26] = 0;
 signal[1] = -.3f;
-Check(face.Observe(signal) == 100, "Calibration did not complete");
-for (int i = 0; i < 10; i++) face.Update(1f / 60);
+HoldPose(5);
 Check(Read("EyeOpenLeft") < .01f && Read("EyeOpenRight") == 1 && Read("EyeLookX") > .5f &&
     Read("MouthOpen") > .9f && Read("HeadAngleZ") < -.6f, "Tracking mapping");
 face.Observe([]);
@@ -93,6 +168,8 @@ page.Request += (_, r) =>
 };
 var status = page.Locator("#tracking-status");
 var camera = page.Locator("#camera");
+var preview = page.Locator("#preview");
+var show = page.Locator("#show-preview");
 var mouth = page.GetByLabel("MouthOpen", new() { Exact = true });
 var roll = page.GetByLabel("HeadAngleZ", new() { Exact = true });
 await page.GotoAsync(url);
@@ -103,9 +180,13 @@ Check(await page.Locator("#play").InnerTextAsync() == "Pause", "Idle not active"
 await context.GrantPermissionsAsync([], new() { Origin = "http://127.0.0.1:5094" });
 await camera.ClickAsync();
 await Assertions.Expect(status).ToContainTextAsync("denied");
+await Assertions.Expect(preview).ToBeHiddenAsync();
 Console.WriteLine("Denied permission handled");
 await context.GrantPermissionsAsync(["camera"], new() { Origin = "http://127.0.0.1:5094" });
 await camera.ClickAsync();
+await Assertions.Expect(preview).ToBeVisibleAsync();
+await Assertions.Expect(show).ToBeCheckedAsync();
+await Assertions.Expect(preview).ToHaveCSSAsync("transform", "matrix(-1, 0, 0, 1, 0, 0)");
 bool calibrated = false, laugh = false, lost = false;
 string previous = "";
 try
@@ -122,8 +203,12 @@ try
             if (!calibrated)
             {
                 calibrated = true;
-                await page.Locator("#show-preview").CheckAsync();
                 await page.ScreenshotAsync(new() { Path = output + "centered.png" });
+                await show.UncheckAsync();
+                await Assertions.Expect(preview).ToBeHiddenAsync();
+                await Assertions.Expect(status).ToContainTextAsync("Tracking");
+                await show.CheckAsync();
+                await Assertions.Expect(preview).ToBeVisibleAsync();
                 await page.Locator("#center").ClickAsync();
             }
             else if (!laugh && float.Parse(await mouth.InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture) > .5f
@@ -154,12 +239,18 @@ try
     Check(changed > 2000, "Face did not visibly move on WebGL canvas");
     Console.WriteLine($"Changed {changed} rendered face pixels.");
     await camera.ClickAsync();
-    Check(await page.Locator("#preview").IsHiddenAsync() && await page.Locator("#play").InnerTextAsync() == "Pause",
+    Check(await preview.IsHiddenAsync() && await page.Locator("#play").InnerTextAsync() == "Pause",
         "Preview or animation state not restored");
     await camera.ClickAsync();
     await Assertions.Expect(camera).ToHaveTextAsync("Stop camera");
+    await Assertions.Expect(preview).ToBeVisibleAsync();
+    await page.SetViewportSizeAsync(390, 844);
+    await Assertions.Expect(preview).ToBeInViewportAsync(new() { Ratio = 1 });
+    await Assertions.Expect(page.Locator("canvas")).ToBeInViewportAsync(new() { Ratio = 1 });
+    await page.ScreenshotAsync(new() { Path = output + "mobile-preview.png" });
     await page.Locator("#sample").ClickAsync();
     await Assertions.Expect(camera).ToHaveTextAsync("Start camera");
+    await Assertions.Expect(preview).ToBeHiddenAsync();
     Check(errors.Count == 0, string.Join("\n", errors));
     Console.WriteLine("Camera smoke passed");
 }

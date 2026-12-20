@@ -16,8 +16,12 @@ internal sealed class FaceControl
     private readonly float[] _target = new float[Names.Length];
     private readonly float[] _neutral = new float[Names.Length];
     private readonly float[] _current = new float[Names.Length];
+    private Lid _left, _right;
+    private History _gazeX, _gazeY;
+    private Vector2 _gaze;
     private int _samples;
     private const int Required = 15;
+    private const float Timeout = .32f;
     private float _age = 10;
     private float _seconds;
 
@@ -42,6 +46,7 @@ internal sealed class FaceControl
     {
         _samples = 0;
         _age = 10;
+        ResetEyes();
         Array.Clear(_neutral);
     }
 
@@ -58,6 +63,59 @@ internal sealed class FaceControl
         return Math.Clamp(x < 0 ? -amount : amount, -1f, 1f);
     }
 
+    // One sample per camera frame, independent of the render rate.
+    private struct History
+    {
+        private float _older, _last;
+
+        public float Median(float value)
+        {
+            float median = Math.Clamp(value, MathF.Min(_older, _last), MathF.Max(_older, _last));
+            _older = _last;
+            _last = value;
+            return median;
+        }
+    }
+
+    private struct Lid
+    {
+        private History _history;
+        private bool _closing;
+
+        public float Openness(float closure, bool blink)
+        {
+            // A clear bilateral blink can last just one camera frame.
+            float median = _history.Median(closure);
+            float level = blink ? closure : median;
+            _closing = level > (_closing ? .17f : .32f);
+            if (!_closing) return 1;
+            float t = Math.Clamp((level - .17f) / .76f, 0, 1);
+            return 1 - t * t * (3 - 2 * t);
+        }
+    }
+
+    private void ResetEyes()
+    {
+        _left = _right = default;
+        _gazeX = _gazeY = default;
+        _gaze = default;
+    }
+
+    private void ObserveEyes()
+    {
+        float Closure(int i) => Math.Clamp((_target[i] - _neutral[i]) / MathF.Max(.38f, .68f - _neutral[i]), 0, 1);
+        float left = Closure(3), right = Closure(4);
+        bool blink = MathF.Min(left, right) >= .78f;
+        _target[3] = _left.Openness(left, blink);
+        _target[4] = _right.Openness(right, blink);
+        // A lid crossing the iris can register as a large change of gaze.
+        if (MathF.Max(left, right) < .5f && MathF.Min(_target[3], _target[4]) > .5f)
+            _gaze = new Vector2(_gazeX.Median(Scale(_target[9] - _neutral[9], 1.8f, .075f)),
+                _gazeY.Median(Scale(_target[10] - _neutral[10], 1.8f, .075f)));
+        _target[9] = _gaze.X;
+        _target[10] = _gaze.Y;
+    }
+
     // Column-major MediaPipe face transform followed by named blendshapes from the worker.
     // Mirror horizontal movement for a selfie view. Left and Right are screen sides.
     public int Observe(float[] v)
@@ -67,6 +125,7 @@ internal sealed class FaceControl
             if (_samples < Required) Calibrate();
             return -1;
         }
+        if (_age >= Timeout) ResetEyes();
         _age = 0;
         _target[0] = -MathF.Atan2(v[8], v[10]);
         _target[1] = -MathF.Asin(Math.Clamp(v[9], -1f, 1f));
@@ -90,35 +149,42 @@ internal sealed class FaceControl
             for (var i = 0; i < 11; i++)
                 _neutral[i] += (_target[i] - _neutral[i]) / _samples;
         }
-        for (var i = 0; i < 11; i++)
+        if (_samples < Required) return _samples * 100 / Required;
+        ObserveEyes();
+        for (var i = 0; i < 9; i++)
         {
+            if (i is 3 or 4) continue;
             var delta = _target[i] - _neutral[i];
             _target[i] = i switch
             {
                 0 => Scale(delta, 1.95f, .016f),
                 1 => Scale(delta, 2.5f, .02f),
                 2 => Scale(delta, 2.8f, .02f),
-                3 or 4 => 1f - Math.Clamp((delta - .055f) / MathF.Max(.25f, .62f - _neutral[i]), 0, 1),
                 5 => MathF.Max(0, Scale(delta, 1.85f, .018f)),
                 6 => Scale(delta, 1.45f, .035f),
-                7 or 8 => Scale(delta, 1.8f, .05f),
-                _ => Scale(delta, 2.1f, .045f)
+                _ => Scale(delta, 1.8f, .05f)
             };
         }
-        return _samples * 100 / Required;
+        return 100;
     }
 
     public void Update(float dt)
     {
         _seconds += dt;
         _age += dt;
-        var live = _samples == Required && _age < .32f;
+        var live = _samples == Required && _age < Timeout;
         for (var i = 0; i < Names.Length; i++)
         {
             if (_parameters[i] is not { } p) continue;
             float goal = live ? _target[i] : p.Defaults.X;
             if (i == 11) goal = .5f - .5f * MathF.Cos(_seconds * 1.8f);
-            float rate = !live ? 6 : i is 3 or 4 ? 50 : i == 5 ? 30 : 14;
+            float rate = !live ? 6 : i switch
+            {
+                3 or 4 => goal < .2f ? 40 : 24,
+                5 => 30,
+                9 or 10 => 12,
+                _ => 14
+            };
             _current[i] += (goal - _current[i]) * (1 - MathF.Exp(-rate * dt));
             _instance.SetParameterValue(p, new Vector2(Math.Clamp(_current[i], p.Min.X, p.Max.X), 0));
         }

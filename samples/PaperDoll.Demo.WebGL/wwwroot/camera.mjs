@@ -14,7 +14,6 @@ export function cameraPanel(app, onStart, onStop, sliders) {
         clearTimeout(session?.timer);
         video.srcObject = null;
         video.hidden = $('camera-live').hidden = $('center').disabled = true;
-        $('show-preview').checked = false;
         $('rate').textContent = '';
         button.classList.remove('running');
         button.textContent = 'Start camera';
@@ -46,6 +45,8 @@ export function cameraPanel(app, onStart, onStop, sliders) {
             session.timer = setTimeout(() => fail('Camera or model timed out.'), 20000);
             await video.play();
             if (active !== session) return;
+            $('camera-live').hidden = false;
+            video.hidden = !$('show-preview').checked;
             const worker = session.worker = new Worker('./camera-worker.js');
             worker.onerror = () => fail('Could not start the face worker. Check local assets.');
             let frames = 0, since = performance.now();
@@ -67,7 +68,6 @@ export function cameraPanel(app, onStart, onStop, sliders) {
                         onStart();
                         app.beginFace();
                         button.textContent = 'Stop camera';
-                        $('camera-live').hidden = false;
                         status.textContent = 'Look straight ahead with your eyes open.';
                     } else {
                         const progress = app.observeFace(new Float32Array(data.values));
