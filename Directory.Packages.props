@@ -11,6 +11,9 @@
     <PackageVersion Include="MonoGame.Framework.DesktopGL" Version="3.8.6" />
     <PackageVersion Include="MonoGame.Framework.WindowsDX" Version="3.8.6" />
     <!-- Tests (approved 2026-10-16). -->
+    <!-- Local camera integration checks only. -->
+    <PackageVersion Include="Microsoft.Playwright" Version="1.55.0" />
+    <PackageVersion Include="SkiaSharp" Version="3.119.1" />
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
   </ItemGroup>
 </Project>
