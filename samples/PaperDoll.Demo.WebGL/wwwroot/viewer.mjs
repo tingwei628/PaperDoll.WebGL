@@ -1,3 +1,4 @@
+import { cameraPanel } from './camera.mjs';
 import { open } from './browser/PaperDoll.Demo.WebGL.mjs';
 import { createWebGL } from './webgl.mjs';
 
@@ -5,7 +6,25 @@ const $ = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const selector = $('animation');
 let gpu, app, playing = false, ready = false, last, frames, elapsed, zoom, panX, panY;
-let pending, resets, generation = 0;
+let pending, resets, generation = 0, stopCamera, resumeAnimation;
+const sliders = [];
+const requested = new URLSearchParams(location.search).get('model');
+const sample = /^[a-zA-Z0-9_-]+\.(inp|inx)$/i.test(requested) ? requested : 'mochi.inp';
+if (sample !== 'mochi.inp') $('sample').textContent = 'Reload ' + sample;
+
+function lockCameraControls(locked) {
+    if (locked) {
+        resumeAnimation = playing;
+        transport(false);
+    }
+    for (const element of [selector, $('play'), $('stop'), $('loop')])
+        element.disabled = locked || !app.loaded() || !selector.value || selector.value === 'No animations';
+    $('reset').disabled = locked;
+    for (const input of $('parameters').querySelectorAll('input')) input.disabled = locked;
+    $('gaze').hidden = locked || !document.querySelector('input[aria-label="EyeLookX"]');
+    $('tip').textContent = locked ? 'Camera controls the pose.' : 'Moving a slider stops playback.';
+    if (!locked && resumeAnimation) play();
+}
 
 function notice(message) {
     $('notice').textContent = message;
@@ -103,6 +122,10 @@ function parameter(id, name, vec2, minX, maxX, x, minY, maxY, y) {
             app.parameter(id, ...values);
             transport(false);
         };
+        if (!vec2) {
+            const show = x => { input.value = x; value.value = x.toFixed(2); };
+            pending.sliders.push({ id, show, restore() { show(values[axis]); } });
+        }
         label.append(value, input);
         pending.parameters.append(label);
     }
@@ -122,17 +145,18 @@ const viewer = {
 };
 
 async function load(file) {
+    stopCamera?.();
     const token = ++generation;
     try {
         notice('');
         if (!file) {
-            const response = await fetch('./mochi.inp');
+            const response = await fetch('./' + sample);
             if (!response.ok) throw Error('Sample fetch failed (' + response.status + ')');
             file = await response.blob();
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (token !== generation) return;
-        pending = { parameters: document.createDocumentFragment(), animations: [], issues: [], resets: [] };
+        pending = { sliders: [], parameters: document.createDocumentFragment(), animations: [], issues: [], resets: [] };
         const name = app.load(bytes);
         if (name === null) {
             if (!app.loaded()) {
@@ -149,6 +173,7 @@ async function load(file) {
         $('metrics').textContent = 'Waiting for first frame';
         $('memory').textContent = '';
         resets = pending.resets;
+        sliders.splice(0, sliders.length, ...pending.sliders);
         $('parameters').replaceChildren(pending.parameters);
         $('tip').textContent = $('parameters').childElementCount ? 'Moving a slider stops playback.' : 'No parameters';
         $('issues').textContent = pending.issues.join('\n');
@@ -161,6 +186,8 @@ async function load(file) {
         app.physics($('physics').checked);
         fit();
         selectAnimation();
+        $('tracking').hidden = !app.supportsFace();
+        $('gaze').hidden = !document.querySelector('input[aria-label="EyeLookX"]');
         if (pending.animations.length) play();
         frames = elapsed = 0;
         last = undefined;
@@ -201,6 +228,7 @@ function render(now) {
             }
         } catch (error) {
             ready = false;
+            stopCamera?.();
             $('controls').disabled = true;
             notice(error.message);
         }
@@ -216,6 +244,8 @@ $('file').onchange = () => {
 $('sample').onclick = () => load();
 canvas.addEventListener('webglcontextlost', e => {
     e.preventDefault();
+    stopCamera?.();
+    $('tracking').hidden = true;
     ready = false;
     generation++;
     app?.dispose();
@@ -227,6 +257,7 @@ canvas.addEventListener('webglcontextrestored', () => {
     notice('WebGL restored. Reopen your model or load the sample.');
 });
 window.addEventListener('pagehide', e => {
+    stopCamera?.();
     if (e.persisted || !app) return;
     ready = false;
     app.dispose();
@@ -237,7 +268,8 @@ try {
     fit();
     gpu = createWebGL(canvas);
     app = await open({ modules: { 'paperdoll.gl': gpu.imports, viewer } });
-    app.failure.then(error => { if (error) notice(String(error)); });
+    stopCamera = cameraPanel(app, () => lockCameraControls(true), () => lockCameraControls(false), sliders);
+    app.failure.then(error => { if (error) { stopCamera(); notice(String(error)); } });
     $('open').disabled = $('sample').disabled = false;
     requestAnimationFrame(render);
     await load();

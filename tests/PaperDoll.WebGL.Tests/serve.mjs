@@ -21,5 +21,6 @@ export function serve(root) {
 }
 
 if (process.argv.includes('--serve')) {
-    serve('artifacts/webgl').listen(5080, '127.0.0.1', () => console.log('http://127.0.0.1:5080/'));
+    const port = Number(process.env.PAPERDOLL_PORT || 5080);
+    serve('artifacts/webgl').listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));
 }

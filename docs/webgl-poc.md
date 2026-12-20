@@ -1,5 +1,7 @@
 # WebGL proof of concept
 
+See [browser face tracking](camera.md) for the optional local MediaPipe assets, camera controls and synthetic Chrome checks.
+
 ## Build and run
 
 Use .NET SDK 10.0.303 or later in the 10.0 line, PowerShell 7 and Node 22. The browser requires WebGL 2 with a stencil buffer and a secure context (HTTPS or loopback HTTP). The SDK version is pinned in global.json. The WebGL projects are entry points outside PaperDoll.slnx so that building or packing the desktop projects needs no NetWasm host tools.

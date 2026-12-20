@@ -9,6 +9,8 @@
     <ProjectReference Include="../../src/PaperDoll.WebGL/PaperDoll.WebGL.csproj" />
     <NetWasmJavaScriptModule Include="paperdoll.gl" HostSupplied="true" />
     <NetWasmJavaScriptModule Include="viewer" HostSupplied="true" />
+    <Content Include="../../artifacts/camera/vendor/**/*" Link="vendor/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../docs/camera.md" Link="docs/camera.md" CopyToPublishDirectory="PreserveNewest" Condition="Exists('../../docs/camera.md')" />
     <Content Include="wwwroot/**/*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../LICENSE.md" Link="LICENSE.md" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/attribution.md" Link="docs/attribution.md" CopyToPublishDirectory="PreserveNewest" />

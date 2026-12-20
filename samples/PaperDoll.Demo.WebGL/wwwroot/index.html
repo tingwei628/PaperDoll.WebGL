@@ -37,6 +37,20 @@
             <small class="hint">Drag to pan · Scroll to zoom</small>
         </section>
         <aside>
+            <section id="tracking" hidden>
+                <h2><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4Z"/></svg>Face tracking
+                    <small id="rate"></small></h2>
+                <div class="camera-buttons">
+                    <button class="primary" id="camera">Start camera</button>
+                    <button id="center" disabled>Calibrate</button>
+                </div>
+                <p id="tracking-status" role="status">Processed locally in Chrome. No audio or recording.</p>
+                <div id="camera-live" hidden>
+                    <label><input type="checkbox" id="show-preview">Show mirrored preview</label>
+                    <video id="preview" muted playsinline hidden></video>
+                </div>
+                <div id="gaze" title="Drag to aim gaze">Drag gaze</div>
+            </section>
             <fieldset id="controls" disabled>
                 <section>
                     <h2><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>Animation</h2>

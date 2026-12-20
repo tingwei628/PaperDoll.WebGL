@@ -9,6 +9,34 @@ public static class Viewer
     private static PuppetRenderer? _renderer;
     private static PuppetBounds _bounds;
     private static AnimationPlayback? _playing;
+    private static FaceControl? _face;
+
+    [JSExport("supportsFace")]
+    public static bool SupportsFace() => _instance is { } instance && new FaceControl(instance).Supported;
+
+    [JSExport("beginFace")]
+    public static void BeginFace()
+    {
+        EndFace();
+        Stop();
+        _face = new FaceControl(_instance!);
+    }
+
+    [JSExport("observeFace")]
+    public static int ObserveFace(float[] values) => _face?.Observe(values) ?? -1;
+
+    [JSExport("centerFace")]
+    public static void CenterFace() => _face?.Calibrate();
+
+    [JSExport("faceValue")]
+    public static float FaceValue(int parameter) => _face?.Value(parameter) ?? 0;
+
+    [JSExport("endFace")]
+    public static void EndFace()
+    {
+        _face?.End();
+        _face = null;
+    }
 
     [JSImport("parameter", "viewer")]
     private static extern void Parameter(int id, string name, bool vec2,
@@ -121,6 +149,7 @@ public static class Viewer
             return -1;
         float scale = PuppetRenderer.Fit(_bounds, width, height) * zoom;
         instance.ScenePosition = new Vector2(panX, panY) / scale;
+        _face?.Update(seconds);
         instance.Update(seconds);
         var offset = new Vector2(width * .5f + panX, height * .5f + panY) - _bounds.Center * scale;
         _renderer!.Draw(instance, width, height, scale, offset);
@@ -130,6 +159,7 @@ public static class Viewer
     [JSExport("dispose")]
     public static void Dispose()
     {
+        EndFace();
         _playing = null;
         _renderer?.Dispose();
         _renderer = null;

@@ -1,5 +1,7 @@
 # Attribution
 
+The optional camera demo stages MediaPipe Tasks Vision 0.10.21 and the Face Landmarker float16/1 model locally. See [camera sources and notices](camera.md#sources-and-notices) for licences, checksums and test dependencies.
+
 ## Where PaperDoll comes from
 
 PaperDoll is a C# port, by behaviour, of three open-source 2D puppet runtimes:

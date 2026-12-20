@@ -39,6 +39,18 @@ i { background: #22ae85; width: 8px; height: 8px; border-radius: 100%; flex: non
 .hint { position: absolute; right: 24px; bottom: 33px; pointer-events: none }
 aside { display: flex; flex-direction: column; overflow: auto; border-left: 1px solid var(--line) }
 fieldset { padding: 0; border: 0; margin: 0; min-width: 0 }
+#tracking { background:#fcfbff }
+#rate { margin-left:auto; color:#147568; font:12px ui-monospace,monospace }
+.camera-buttons { display:flex; gap:9px }
+.camera-buttons button { justify-content:center; flex:auto }
+#camera.running { background:#ac324e }
+#tracking-status { line-height:1.45; margin-top:10px }
+#camera-live label { margin-top:12px; font-size:13px }
+#preview { width:100%; transform:scaleX(-1); border-radius:10px; margin-top:10px; background:#24203b }
+#gaze { cursor:crosshair; margin-top:12px; padding:11px 0; text-align:center; user-select:none;
+    border:1px dashed #c9b9ef; border-radius:9px; color:#6543b5; font-weight:600; touch-action:none }
+#gaze:hover { background:linear-gradient(#c9b9ef,#c9b9ef) center/1px 100% no-repeat,
+    linear-gradient(#c9b9ef,#c9b9ef) center/100% 1px no-repeat,#f4eeff; color:transparent }
 aside section { padding: 21px 24px; border-bottom: 1px solid var(--line) }
 h2 { margin: 0 0 17px; font-size: 16px; letter-spacing: -.3px }
 h2 svg, #reset, #sample { color: var(--violet) }
